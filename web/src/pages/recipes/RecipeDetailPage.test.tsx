@@ -61,3 +61,20 @@ describe('Cook this', () => {
     )
   })
 })
+
+describe('Servings', () => {
+  it('scales the ingredient amounts when servings change', async () => {
+    const milk = { ...RECIPE.ingredients[1], quantity: 5, unit: 'dl' }
+    const recipe = { ...RECIPE, ingredients: [RECIPE.ingredients[0], milk, RECIPE.ingredients[2], RECIPE.ingredients[3]] }
+    const avail = { ...AVAIL, items: AVAIL.items.map((it, i) => (i === 1 ? { ...it, ingredient: milk } : it)) }
+    mockFetch({ 'GET /auth/me': ME, 'GET /recipes/r1': recipe, 'GET /recipes/r1/availability': avail })
+    render()
+    expect(await screen.findByText('5 dl mælk')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '+' }))
+    await userEvent.click(screen.getByRole('button', { name: '+' }))
+    await userEvent.click(screen.getByRole('button', { name: '+' }))
+    await userEvent.click(screen.getByRole('button', { name: '+' }))
+    expect(await screen.findByText('10 dl mælk')).toBeInTheDocument()
+    expect(screen.getByText('smør')).toBeInTheDocument() // unparsed lines stay as written
+  })
+})

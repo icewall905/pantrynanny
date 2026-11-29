@@ -60,6 +60,7 @@ import dk.pantrynanny.app.AppContainer
 import dk.pantrynanny.app.R
 import dk.pantrynanny.app.data.remote.ApiResult
 import dk.pantrynanny.app.data.remote.AvailabilityDto
+import dk.pantrynanny.app.data.remote.IngredientDto
 import dk.pantrynanny.app.data.remote.MealDto
 import dk.pantrynanny.app.data.remote.RecipeDraftDto
 import dk.pantrynanny.app.data.remote.RecipeDto
@@ -459,7 +460,7 @@ fun RecipeDetailScreen(
                     a.items.forEach { row ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(row.ingredient.raw)
+                                Text(scaledLine(row.ingredient, r.servings, a.servings))
                                 row.product?.let { p ->
                                     Text(
                                         stringResource(R.string.matched_product, p.name, QuantityMath.format(p.totalQuantity)),
@@ -768,4 +769,15 @@ fun RecipeEditScreen(container: AppContainer, id: String?, snackbar: SnackbarHos
             }
         }
     }
+}
+
+/** The ingredient line for [servings], scaled from the recipe's own [base] servings; unparsed lines stay as written. */
+@Composable
+private fun scaledLine(g: IngredientDto, base: Int, servings: Int): String {
+    val q = g.quantity ?: return g.raw
+    if (base <= 0 || base == servings) return g.raw
+    val scaled = Math.round(q * servings / base * 100) / 100.0
+    val unit = g.unit?.takeIf { it != "pcs" }?.let { unitLabel(it) }
+    return listOfNotNull(QuantityMath.format(scaled), unit, g.name, g.note?.let { "($it)" })
+        .filter { it.isNotBlank() }.joinToString(" ")
 }
