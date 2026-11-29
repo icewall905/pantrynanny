@@ -194,7 +194,9 @@ fun RecipesScreen(
             val cat = picked?.takeIf { p -> categories.any { it.equals(p, ignoreCase = true) } }
             fun keep(s: RecipeSummaryDto) =
                 (cat == null || s.recipe.categories.any { it.equals(cat, ignoreCase = true) }) &&
-                    (!antiInfl || RecipeFilter.isAntiInflammatory(s.recipe.tags)) &&
+                    (!antiInfl || RecipeFilter.isAntiInflammatory(
+                        s.recipe.tags, s.recipe.ingredients.map { it.name.ifBlank { it.raw } }, s.recipe.title,
+                    )) &&
                     RecipeFilter.matches(query, s.searchFields())
             val shown = remember(data, query, cat, antiInfl) { data.cookable.filter(::keep) }
             val others = remember(data, query, cat, antiInfl) { data.others.filter(::keep) }

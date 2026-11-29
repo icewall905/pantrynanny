@@ -22,6 +22,13 @@ class RecipeFilterTest {
         assertTrue(RecipeFilter.isAntiInflammatory(listOf("Winter Recipe", "Anti-Inflammatory")))
         assertTrue(RecipeFilter.isAntiInflammatory(listOf("antiinflammatorisk")))
         assertFalse(RecipeFilter.isAntiInflammatory(listOf("Winter Recipe")))
+        val tag = listOf("Anti-Inflammatory")
+        listOf("piskefløde", "Rørsukker", "bacon", "hvedemel", "mel", "maple syrup", "Crème fraîche").forEach {
+            assertFalse(it, RecipeFilter.isAntiInflammatory(tag, listOf("grønkål", it)))
+        }
+        listOf("sukkerærter", "sugar snap peas", "melon", "olivenolie", "havremel").forEach {
+            assertTrue(it, RecipeFilter.isAntiInflammatory(tag, listOf(it)))
+        }
     }
 
     @Test

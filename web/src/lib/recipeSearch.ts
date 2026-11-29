@@ -42,9 +42,25 @@ export function categoriesOf(list: RecipeSummary[]): string[] {
 export const inCategory = (s: RecipeSummary, cat: string | null) =>
   !cat || (s.recipe.categories ?? []).some((c) => c.toLowerCase() === cat.toLowerCase())
 
-/** Tagged anti-inflammatory (Mealie's "Anti-Inflammatory"; spelling and dashes do not matter). */
+/** Pro-inflammatory ingredients that disqualify a recipe even when Mealie tags it anti-inflammatory:
+ * cream, added sugar/syrup, processed meat, white flour, margarine. Matched on folded ingredient names
+ * and the title; "sukkerærter", "sugar snap" and similar are not sugar. Keep in sync with Android RecipeFilter. */
+const NOT_ANTI_INFLAMMATORY = new RegExp(
+  [
+    'fløde', 'cream', 'creme fraiche', 'smetana', 'mascarpone',
+    'sukker(?!ært|fri|majs)', '(?<![a-zæøå])sugar(?! ?snap|-free| free)', 'flormelis', '(?<![a-zæøå])farin(?![a-zæøå])',
+    'sirup', 'syrup', 'karamel', 'caramel', 'glukose', 'marshmallow',
+    'bacon', 'pølse', 'sausage', 'salami', 'pepperoni', 'chorizo', 'flæsk', 'hot ?dog',
+    'hvedemel', '(?<![a-zæøå])mel(?![a-zæøå])', '(?:all-purpose|plain|white|wheat) flour',
+    'margarine',
+  ].join('|'),
+)
+
+/** Tagged anti-inflammatory (Mealie's "Anti-Inflammatory"; spelling and dashes do not matter) and
+ * free of the clearly pro-inflammatory ingredients above. */
 export const isAntiInflammatory = (s: RecipeSummary) =>
-  s.recipe.tags.some((t) => fold(t).replace(/[^a-z]/g, '') === 'antiinflammatory' || fold(t).replace(/[^a-z]/g, '') === 'antiinflammatorisk')
+  s.recipe.tags.some((t) => ['antiinflammatory', 'antiinflammatorisk'].includes(fold(t).replace(/[^a-z]/g, ''))) &&
+  ![s.recipe.title, ...s.recipe.ingredients.map((i) => i.name || i.raw)].some((x) => NOT_ANTI_INFLAMMATORY.test(fold(x)))
 
 export const PAGE_SIZE = 24;
 

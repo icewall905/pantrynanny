@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-29 – stricter anti-inflammatory toggle
+
+- The **Anti-inflammatory** toggle (web and Android) still needs Mealie's tag, but now also hides tagged recipes
+  with clearly pro-inflammatory ingredients: cream (fløde, crème fraîche), added sugar and syrup, processed meat
+  (bacon, pølse, salami…), white flour (hvedemel, mel) and margarine. Sugar snap peas, oat flour and similar
+  are not caught. Butter is still allowed.
+
 ## 2026-11-28 – repairing recipes that arrived with a placeholder
 
 - **`pantrynanny-admin repair-recipes`** reads the source page again for recipes that have no real

@@ -18,9 +18,29 @@ object RecipeFilter {
         return words.all { hay.contains(it) }
     }
 
-    /** Tagged anti-inflammatory (Mealie's "Anti-Inflammatory"; spelling and dashes do not matter). */
-    fun isAntiInflammatory(tags: List<String>): Boolean =
-        tags.any { fold(it).replace(Regex("[^a-z]"), "") in setOf("antiinflammatory", "antiinflammatorisk") }
+    /**
+     * Pro-inflammatory ingredients that disqualify a recipe even when Mealie tags it anti-inflammatory:
+     * cream, added sugar/syrup, processed meat, white flour, margarine. "sukkerærter", "sugar snap" and
+     * similar are not sugar. Keep in sync with web recipeSearch.ts.
+     */
+    private val notAntiInflammatory = Regex(
+        listOf(
+            "fløde", "cream", "creme fraiche", "smetana", "mascarpone",
+            "sukker(?!ært|fri|majs)", "(?<![a-zæøå])sugar(?! ?snap|-free| free)", "flormelis", "(?<![a-zæøå])farin(?![a-zæøå])",
+            "sirup", "syrup", "karamel", "caramel", "glukose", "marshmallow",
+            "bacon", "pølse", "sausage", "salami", "pepperoni", "chorizo", "flæsk", "hot ?dog",
+            "hvedemel", "(?<![a-zæøå])mel(?![a-zæøå])", "(?:all-purpose|plain|white|wheat) flour",
+            "margarine",
+        ).joinToString("|"),
+    )
+
+    /**
+     * Tagged anti-inflammatory (Mealie's "Anti-Inflammatory"; spelling and dashes do not matter) and none of
+     * [ingredients] (or the [title]) is clearly pro-inflammatory.
+     */
+    fun isAntiInflammatory(tags: List<String>, ingredients: List<String> = emptyList(), title: String = ""): Boolean =
+        tags.any { fold(it).replace(Regex("[^a-z]"), "") in setOf("antiinflammatory", "antiinflammatorisk") } &&
+            (ingredients + title).none { notAntiInflammatory.containsMatchIn(fold(it)) }
 
     fun pageCount(size: Int, pageSize: Int = PAGE_SIZE) = maxOf(1, (size + pageSize - 1) / pageSize)
 

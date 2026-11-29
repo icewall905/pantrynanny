@@ -83,4 +83,11 @@ describe('isAntiInflammatory', () => {
     for (const tag of ['Anti-Inflammatory', 'anti inflammatory', 'Antiinflammatorisk']) expect(isAntiInflammatory(s('X', [tag], []))).toBe(true)
     expect(isAntiInflammatory(s('X', ['Winter Recipe'], []))).toBe(false)
   })
+  it('rejects tagged recipes with cream, sugar, processed meat or white flour', async () => {
+    const { isAntiInflammatory } = await import('./recipeSearch')
+    const tag = ['Anti-Inflammatory']
+    for (const bad of ['grønkål, finthakket|piskefløde|sukker', 'Rørsukker', 'bacon', 'hvedemel', 'mel', 'maple syrup', 'heavy cream', 'Crème fraîche'])
+      expect(isAntiInflammatory(s('X', tag, bad.split('|'))), bad).toBe(false)
+    for (const ok of ['sukkerærter', 'sugar snap peas', 'melon', 'karry', 'olivenolie', 'havremel']) expect(isAntiInflammatory(s('X', tag, [ok])), ok).toBe(true)
+  })
 })
