@@ -583,3 +583,37 @@ async def test_english_locale_used_for_final_prompt_and_photo(env, app):
     assert r.status_code == 200
     text = fake2.requests[0]["messages"][1]["content"][0]["text"]
     assert text.startswith("Identify")
+
+
+async def test_model_prefers_currentmodel_alias():
+    fake = FakeAI(models=["big-model-a", "currentmodel", "local-model"])
+    cfg = Settings(database_url=TEST_DB_URL, ai_base_url="http://ai.test/v1")
+    ai = AIClient(cfg, transport=httpx.MockTransport(fake.handler))
+    assert await ai.detect_model() == "currentmodel"
+
+
+async def test_model_switch_followed_when_endpoint_swapped():
+    calls = []
+
+    def handler(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "old-model"}]})
+        body = json.loads(request.content)
+        calls.append(body["model"])
+        if body["model"] == "old-model":
+            return httpx.Response(
+                404,
+                json={
+                    "error": {
+                        "message": "The model 'old-model' is not loaded; currently "
+                        "serving 'new-model' (aliases: currentmodel)"
+                    }
+                },
+            )
+        msg = {"role": "assistant", "content": "hej"}
+        return httpx.Response(200, json={"choices": [{"message": msg, "finish_reason": "stop"}]})
+
+    cfg = Settings(database_url=TEST_DB_URL, ai_base_url="http://ai.test/v1")
+    ai = AIClient(cfg, transport=httpx.MockTransport(handler))
+    msg = await ai.chat([{"role": "user", "content": "hi"}])
+    assert msg["content"] == "hej" and calls == ["old-model", "new-model"]

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30 – complete recipes made in the background
+
+- The worker now prepares **Komplet opskrift** for every meal in the next 14 days with two or more recipes,
+  one meal at a time, so it is ready when opened. A plan already made in another language is kept; a meal the
+  model fails on is retried after 6 hours.
+- AI client: prefers a model server's `currentmodel` alias, follows a model swap ("currently serving …"),
+  and retries a JSON answer cut off by a thinking model once without thinking and with a bigger budget.
+  Combined plans get 12,000 tokens and 5 minutes; nginx and the apps wait up to 330 s.
+
 ## 2026-11-30 – shopping list and offers in PantryNanny, new Android look
 
 - **Offers (tilbud)** ([docs/offers.md](docs/offers.md)): the backend pulls this week's offers from a LifeHub

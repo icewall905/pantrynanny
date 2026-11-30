@@ -25,6 +25,8 @@ FEATURE_TTL_S = 600.0
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 _OPEN_THINK = re.compile(r"<think>.*\Z", re.DOTALL)  # reasoning cut off before </think>
 NO_THINKING = {"enable_thinking": False}
+CURRENT_MODEL_ALIAS = "currentmodel"
+_SERVING = re.compile(r"currently serving '([^']+)'")
 
 
 def clean_content(content: object) -> str:
@@ -119,7 +121,11 @@ class AIClient:
         canonical = [
             m for m in data if isinstance(m, dict) and not m.get("alias_of") and m.get("id")
         ]
-        pick = (canonical or [m for m in data if isinstance(m, dict) and m.get("id")] or [None])[0]
+        listed = [m for m in data if isinstance(m, dict) and m.get("id")]
+        # A model-swapping proxy (llama-swap style) lists every model it can load plus a
+        # "currentmodel" alias for whatever it serves now; that alias always works.
+        current = [m for m in listed if m["id"] == CURRENT_MODEL_ALIAS]
+        pick = (current or canonical or listed or [None])[0]
         if pick:
             self._model, self._model_at = str(pick["id"]), time.monotonic()
         return self._model
@@ -163,7 +169,9 @@ class AIClient:
         json_mode: bool = False,
         max_tokens: int = 2048,
         temperature: float = 0.3,
+        timeout_s: float | None = None,
         _retry_empty: bool = True,
+        _switched: bool = False,
     ) -> dict[str, Any]:
         """Return the assistant message dict (``content`` normalised to a string)."""
         if not self.enabled:
@@ -187,12 +195,13 @@ class AIClient:
         if json_mode and self.json_mode_supported:
             body["response_format"] = {"type": "json_object"}
         started = time.monotonic()
+        wait_s = max(cfg.timeout_s, timeout_s or 0)
         try:
-            async with self._http(cfg.timeout_s) as c:
+            async with self._http(wait_s) as c:
                 r = await c.post("/chat/completions", json=body)
         except httpx.TimeoutException as e:
             raise ai_unavailable(
-                f"AI endpoint did not answer within {cfg.timeout_s:.0f} s (raise the timeout in "
+                f"AI endpoint did not answer within {wait_s:.0f} s (raise the timeout in "
                 "Admin → AI, or use a faster model)"
             ) from e
         except httpx.HTTPError as e:
@@ -212,11 +221,45 @@ class AIClient:
                     json_mode=False,
                     max_tokens=max_tokens,
                     temperature=temperature,
+                    timeout_s=timeout_s,
                     _retry_empty=_retry_empty,
                 )
             if tools and r.status_code in (400, 422, 501):
                 self._no_tools_until = time.monotonic() + FEATURE_TTL_S
                 raise ToolsUnsupported
+            serving = _SERVING.search(r.text[:500]) if r.status_code in (400, 404) else None
+            if serving and not _switched and serving.group(1) != model and not cfg.model.strip():
+                # The endpoint swapped models since we looked: use the one it serves now.
+                log.info("ai_model_switched", old=model, new=serving.group(1))
+                self._model, self._model_at = serving.group(1), time.monotonic()
+                return await self.chat(
+                    messages,
+                    tools=tools,
+                    json_mode=json_mode,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    timeout_s=timeout_s,
+                    _retry_empty=_retry_empty,
+                    _switched=True,
+                )
+            if (
+                _retry_empty
+                and r.status_code >= 500
+                and ("finish_reason=length" in text or "structured_output_failed" in text)
+            ):
+                # A thinking model spent the budget reasoning and the JSON came out cut off:
+                # once more without thinking and with room to spare.
+                log.info("ai_retry_truncated", status=r.status_code)
+                return await self.chat(
+                    messages,
+                    tools=tools,
+                    json_mode=json_mode,
+                    max_tokens=max(max_tokens * 2, 4096),
+                    temperature=temperature,
+                    timeout_s=timeout_s,
+                    _retry_empty=False,
+                    _switched=_switched,
+                )
             log.warning("ai_http_error", status=r.status_code, body=r.text[:200])
             raise ai_unavailable(f"AI endpoint returned HTTP {r.status_code}: {r.text[:120]}")
         try:
@@ -247,7 +290,9 @@ class AIClient:
                     json_mode=json_mode,
                     max_tokens=max(max_tokens * 2, 4096),
                     temperature=temperature,
+                    timeout_s=timeout_s,
                     _retry_empty=False,
+                    _switched=_switched,
                 )
                 retried["retried_without_thinking"] = True
                 return retried

@@ -136,4 +136,4 @@ export interface CombinedMeal {
 }
 
 export const combineMeal = (body: { day: ISODate; slot: Slot; refresh?: boolean; locale: 'da' | 'en' }) =>
-  post<CombinedMeal>('/meal-plan/combine', body, { timeoutMs: 240_000 })
+  post<CombinedMeal>('/meal-plan/combine', body, { timeoutMs: 330_000 })

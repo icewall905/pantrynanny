@@ -583,6 +583,7 @@ async def suggest_replacements(
 # --------------------------------------------------------------------------- complete meal
 
 COMBINE_MAX_DISHES = 6
+COMBINE_MAX_TOKENS = 12000  # a plan for 3-4 dishes is long; thinking models need room too
 COMBINE_MAX_INGREDIENTS = 80
 COMBINE_MAX_STEPS = 40
 COMBINE_MAX_MINUTES = 720
@@ -798,7 +799,9 @@ async def combine_meal(ai: AIClient, dishes: list[Dish], locale: str) -> tuple[d
     ]
     model = await ai.detect_model()
     for attempt in range(2):
-        msg = await ai.chat(convo, json_mode=True, max_tokens=6000, temperature=0.3)
+        msg = await ai.chat(
+            convo, json_mode=True, max_tokens=COMBINE_MAX_TOKENS, temperature=0.3, timeout_s=300
+        )
         text = msg.get("content") or ""
         try:
             return validate_combined(parse_json_object(text), dishes), model

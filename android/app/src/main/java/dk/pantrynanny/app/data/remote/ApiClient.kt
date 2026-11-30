@@ -53,7 +53,7 @@ class ApiClient(
     private val longClient: OkHttpClient = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
 
     /** The assistant waits for a local AI model, which can take minutes. */
-    private val slowClient: OkHttpClient = client.newBuilder().readTimeout(200, TimeUnit.SECONDS).build()
+    private val slowClient: OkHttpClient = client.newBuilder().readTimeout(330, TimeUnit.SECONDS).build()
 
     // Separate client WITHOUT the auth interceptor: media is public, and the token must never reach other hosts.
     private val imageClient: OkHttpClient = OkHttpClient.Builder()

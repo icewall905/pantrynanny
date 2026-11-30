@@ -3,6 +3,7 @@
 import json
 from datetime import date, timedelta
 
+import httpx
 import pytest
 
 from pantrynanny.routers.ai import ai_limiter
@@ -169,3 +170,129 @@ async def test_invalid_first_answer_retried(env, app):
     assert ("hakket svinekød", 250, "g", "Frikadeller") in [
         (i["name"], i["amount"], i["unit"], i["dish"]) for i in ings
     ]
+
+
+# --- background preparation (worker) -------------------------------------------------------
+
+
+async def test_worker_prepares_upcoming_meals(env, app):
+    from pantrynanny.services import meal_combine as mc
+
+    mc._failed.clear()
+    await _plan(env, MEATBALLS, MASH)  # dinner: two recipes
+    await _plan(env, MEATBALLS, servings=(2,), slot="lunch")  # one recipe: nothing to combine
+    fake = FakeAI([json.dumps(PLAN)])
+    ai = install(app, fake)
+    sm = app.state.sessionmaker
+
+    assert await mc.prepare_upcoming(sm, ai, "Europe/Copenhagen") == 1
+    assert len([r for r in fake.requests if "messages" in r]) == 1
+    # prepared in the household's language (da): the app's request is served from it
+    r = await _combine(env)
+    assert r.status_code == 200 and r.json()["cached"] is True
+    assert r.json()["title"] == PLAN["title"]
+    # nothing left to do
+    assert await mc.prepare_upcoming(sm, ai, "Europe/Copenhagen") == 0
+
+
+async def test_worker_skips_when_ai_off_and_backs_off_failures(env, app):
+    from pantrynanny.services import meal_combine as mc
+
+    mc._failed.clear()
+    await _plan(env, MEATBALLS, MASH)
+    sm = app.state.sessionmaker
+    from pantrynanny.ai.client import AIClient
+    from pantrynanny.config import Settings
+
+    from .conftest import TEST_DB_URL
+
+    off = AIClient(Settings(database_url=TEST_DB_URL, ai_base_url=""))  # no endpoint
+
+    assert await mc.prepare_upcoming(sm, off, "Europe/Copenhagen") == 0
+
+    fake = FakeAI(["nope", "still nope"])
+    ai = install(app, fake)
+    assert await mc.prepare_upcoming(sm, ai, "Europe/Copenhagen") == 0
+    sent = len(fake.requests)
+    # the failed meal is not retried at once
+    assert await mc.prepare_upcoming(sm, ai, "Europe/Copenhagen") == 0
+    assert len(fake.requests) == sent
+
+
+async def test_truncated_structured_output_retried_without_thinking(env, app):
+    """A thinking model that runs out of budget makes the server answer 502
+    structured_output_failed: retried once without thinking and with a bigger budget."""
+    await _plan(env, MEATBALLS, MASH)
+    calls = []
+
+    def handler(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "m"}]})
+        body = json.loads(request.content)
+        calls.append(body)
+        if len(calls) == 1:
+            return httpx.Response(
+                502,
+                json={
+                    "error": {
+                        "code": "structured_output_failed",
+                        "message": "structured output was incomplete (finish_reason=length)",
+                    }
+                },
+            )
+        msg = {"role": "assistant", "content": json.dumps(PLAN)}
+        return httpx.Response(200, json={"choices": [{"message": msg, "finish_reason": "stop"}]})
+
+    ai = install(app, None)
+    ai._transport = httpx.MockTransport(handler)
+    r = await _combine(env)
+    assert r.status_code == 200, r.text
+    assert len(calls) == 2
+    assert calls[1]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert calls[1]["max_tokens"] > calls[0]["max_tokens"]
+
+
+async def test_worker_keeps_plan_opened_in_other_language(env, app):
+    from pantrynanny.services import meal_combine as mc
+
+    mc._failed.clear()
+    await _plan(env, MEATBALLS, MASH)
+    fake = FakeAI([json.dumps(PLAN)])
+    ai = install(app, fake)
+    r = await _combine(env, locale="en")  # English app, Danish household
+    assert r.status_code == 200
+    sent = len(fake.requests)
+    assert await mc.prepare_upcoming(app.state.sessionmaker, ai, "Europe/Copenhagen") == 0
+    assert len(fake.requests) == sent  # not regenerated in Danish
+
+
+async def test_worker_failures_count_toward_limit(env, app):
+    from pantrynanny.services import meal_combine as mc
+
+    mc._failed.clear()
+    await _plan(env, MEATBALLS, MASH, slot="dinner")
+    await _plan(env, MEATBALLS, MASH, slot="lunch")
+    fake = FakeAI(["bad"] * 10)
+    ai = install(app, fake)
+    assert await mc.prepare_upcoming(app.state.sessionmaker, ai, "Europe/Copenhagen", limit=1) == 0
+    chats = [r for r in fake.requests if "messages" in r]
+    assert len(chats) == 2  # one meal tried (two attempts), the other left for later
+
+
+async def test_model_switch_flapping_is_bounded(env, app):
+    calls = []
+
+    def handler(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "a"}]})
+        body = json.loads(request.content)
+        calls.append(body["model"])
+        other = "b" if body["model"] == "a" else "a"
+        msg = f"The model '{body['model']}' is not loaded; currently serving '{other}'"
+        return httpx.Response(404, json={"error": {"message": msg}})
+
+    ai = install(app, None)
+    ai._transport = httpx.MockTransport(handler)
+    with pytest.raises(Exception):  # noqa: B017
+        await ai.chat([{"role": "user", "content": "hi"}])
+    assert len(calls) == 2

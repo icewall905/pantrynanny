@@ -17,10 +17,12 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import and_, delete, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from .ai.client import AIClient
 from .config import get_settings
 from .db import make_engine, make_sessionmaker
 from .logging import configure_logging, get_logger
 from .models import EnrichmentQueue, LookupCache, Product, ProductBarcode
+from .services import meal_combine
 from .services.lookup import runtime
 from .services.lookup.service import (
     FOUND_TTL,
@@ -38,6 +40,8 @@ STALE_RUNNING = timedelta(minutes=10)
 NOT_FOUND_BASE_S, NOT_FOUND_CAP_S, NOT_FOUND_MAX = 3600, 7 * 86400, 6
 ERROR_BASE_S, ERROR_CAP_S, ERROR_MAX = 120, 6 * 3600, 12
 MAINTENANCE_EVERY = timedelta(days=1)
+COMBINE_EVERY = timedelta(minutes=5)
+COMBINE_BUSY_EVERY = timedelta(seconds=20)
 REFRESH_PER_CYCLE = 40
 RATE_WAIT_S = 90.0
 
@@ -295,6 +299,8 @@ async def main() -> None:
         loop.add_signal_handler(sig, stop.set)
     log.info("worker_started")
     next_maintenance = datetime.now(UTC) + timedelta(minutes=2)
+    ai = AIClient(settings)
+    next_combine = datetime.now(UTC) + timedelta(seconds=30)
     try:
         while not stop.is_set():
             handled = 0
@@ -305,6 +311,18 @@ async def main() -> None:
                     next_maintenance = datetime.now(UTC) + MAINTENANCE_EVERY
             except Exception:
                 log.exception("worker_cycle_failed")
+            if datetime.now(UTC) >= next_combine:
+                # "Komplet opskrift" for upcoming meals with 2+ recipes, made before anyone
+                # opens it. One meal per cycle (the model is slow and enrichment must not wait
+                # long), again soon while there is more to do.
+                made = 0
+                try:
+                    made = await meal_combine.prepare_upcoming(
+                        sm, ai, settings.timezone, limit=1, stop=stop
+                    )
+                except Exception:
+                    log.exception("meal_combine_cycle_failed")
+                next_combine = datetime.now(UTC) + (COMBINE_BUSY_EVERY if made else COMBINE_EVERY)
             if handled == 0:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=POLL_S)

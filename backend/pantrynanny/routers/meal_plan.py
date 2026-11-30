@@ -1,17 +1,14 @@
 """Meal plan. Planning a meal never changes stock: ingredients are only deducted when the user
 cooks it and confirms the amounts (see the recipe "cook" flow)."""
 
-import hashlib
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..ai import service as ai_service
 from ..ai.client import AIClient
 from ..ai.schemas import MealCombinedOut, MealCombineIn
 from ..db import get_session
@@ -19,6 +16,7 @@ from ..errors import AppError, not_found
 from ..models import MealCombined, MealPlanEntry, Recipe
 from ..schemas.recipes import MealIn, MealOut, MealPatch, PlanShoppingIn, ShoppingFromOut
 from ..security import Principal, get_principal
+from ..services import meal_combine as mc
 from ..services import recipes as rsvc
 from ..services.shopping import add_need, shopping_amount, sum_amounts
 from .ai import member_ai
@@ -244,41 +242,6 @@ async def plan_to_shopping(
     return ShoppingFromOut(added=added, skipped=skipped)
 
 
-def _dish(r: Recipe, servings: int | None) -> ai_service.Dish:
-    """The recipe with ingredient amounts scaled to the planned servings."""
-    servings = servings or r.servings or 1
-    factor = Decimal(servings) / Decimal(r.servings or 1)
-    return ai_service.Dish(
-        title=r.title,
-        servings=servings,
-        prep_min=r.prep_min,
-        cook_min=r.cook_min,
-        ingredients=[
-            (
-                i.name,
-                float(i.quantity * factor) if i.quantity is not None else None,
-                i.unit,
-                i.note,
-                i.optional,
-            )
-            for i in r.ingredients
-        ],
-        steps=list(r.instructions or []),
-    )
-
-
-COMBINE_PROMPT_VERSION = 1  # bump when the combine prompt changes: invalidates cached plans
-
-
-def _combine_hash(pairs: list[tuple[MealPlanEntry, Recipe]], locale: str) -> str:
-    parts = sorted(
-        f"{r.id}:{e.servings or r.servings}:{r.updated_at.isoformat() if r.updated_at else ''}"
-        for e, r in pairs
-    )
-    raw = "|".join(parts) + f"|{locale}|v{COMBINE_PROMPT_VERSION}"
-    return hashlib.sha256(raw.encode()).hexdigest()
-
-
 def _combined_out(row: MealCombined, cached: bool) -> MealCombinedOut:
     return MealCombinedOut(
         day=row.day,
@@ -300,48 +263,21 @@ async def combine_meal(
     planned in one slot. Cached per slot; regenerated when the recipes or servings change."""
     principal, ai = dep
     hh = principal.household_id
-    entries = [e for e in await _entries(session, hh, body.day, 1) if e.slot == body.slot]
-    recipes = await _recipes(session, hh, {e.recipe_id for e in entries})
-    pairs = [
-        (e, recipes[e.recipe_id])
-        for e in entries
-        if e.recipe_id in recipes and not recipes[e.recipe_id].deleted_at
-    ]
+    pairs = await mc.slot_pairs(session, hh, body.day, body.slot)
     if len(pairs) < 2:
         raise AppError(400, "not_enough_recipes", "The meal needs at least two recipes to combine")
-    pairs = pairs[: ai_service.COMBINE_MAX_DISHES]
-    digest = _combine_hash(pairs, body.locale)
-    row = (
-        await session.execute(
-            select(MealCombined).where(
-                MealCombined.household_id == hh,
-                MealCombined.day == body.day,
-                MealCombined.slot == body.slot,
-            )
-        )
-    ).scalar_one_or_none()
+    digest = mc.input_hash(pairs, body.locale)
+    row = await mc.cached(session, hh, body.day, body.slot)
     if row is not None and row.input_hash == digest and not body.refresh:
         return _combined_out(row, cached=True)
-    payload, model = await ai_service.combine_meal(
-        ai, [_dish(r, e.servings) for e, r in pairs], body.locale
+    payload, model, created_at = await mc.generate(
+        session, ai, hh, body.day, body.slot, pairs, body.locale, digest
     )
-    values = {
-        "input_hash": digest,
-        "payload": payload,
-        "model": model,
-        "created_at": datetime.now(UTC),
-    }
-    await session.execute(
-        pg_insert(MealCombined)
-        .values(household_id=hh, day=body.day, slot=body.slot, **values)
-        .on_conflict_do_update(constraint="uq_meal_combined_slot", set_=values)
-    )
-    await session.commit()
     return MealCombinedOut(
         day=body.day,
         slot=body.slot,
         model=model,
         cached=False,
-        created_at=values["created_at"],
+        created_at=created_at,
         **payload,
     )
