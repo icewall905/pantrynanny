@@ -81,3 +81,8 @@ automation:
             Expiring soon: {{ state_attr('sensor.pantry_expiring_soon','expiring_soon')
               | map(attribute='name') | join(', ') }}
 ```
+
+## Shopping-list synchronization
+
+The summary sensor above only counts items. For two-way synchronization with
+a Home Assistant to-do list and LifeHub, see [Shared shopping lists](shopping-sync.md).

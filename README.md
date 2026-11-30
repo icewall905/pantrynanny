@@ -43,7 +43,8 @@ on the device first and synchronised exactly once.
 - **Optional local AI** (any OpenAI-compatible endpoint, configured and tested in Admin › AI): identify a
   product from a photo, plus an assistant grounded in stock, recipes and the meal plan. It can suggest actions
   that you confirm with a tap. It never changes anything by itself. Everything else works without it.
-- **Home Assistant** summary endpoint ([docs/home-assistant.md](docs/home-assistant.md)).
+- **Home Assistant** summary endpoint ([docs/home-assistant.md](docs/home-assistant.md)) and an optional
+  [shopping-list bridge](docs/shopping-sync.md) connecting PantryNanny, HA and LifeHub.
 - Danish UI by default, English available. Dark theme by default, light available (per device).
 - **Android app download** from the web app (Settings and login page), built by every deploy, plus signed GitHub
   Releases for Obtainium. Launcher shortcuts for Scan in/out and the shopping list.

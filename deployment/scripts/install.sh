@@ -152,6 +152,8 @@ WRAP
 chmod 0755 /usr/local/sbin/pantrynanny-admin
 
 # systemd units
+install -d -m 0755 "$APP_ROOT/integrations"
+install -m 0644 "$RELEASE_DIR/backend/pantrynanny/shopping_bridge.py" "$APP_ROOT/integrations/shopping_bridge.py"
 for u in "$RELEASE_DIR"/deployment/systemd/*; do install -m 0644 "$u" /etc/systemd/system/; done
 chmod 0755 "$RELEASE_DIR"/deployment/scripts/*.sh
 systemctl daemon-reload
