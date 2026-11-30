@@ -210,6 +210,8 @@ export default function ProductDetailPage() {
         </div>
       </Card>
 
+      <UsageStats productId={p.id} unit={unit ?? t('units.pcs')} />
+
       <Card>
         <h2 className="mb-3 text-lg font-bold">{t('product.batches')}</h2>
         {item.batches.filter((b) => b.quantity > 0).length === 0 ? (
@@ -413,4 +415,27 @@ function RunOutLine({ productId }: { productId: string }) {
       {t('product.runOut', { count: Math.max(1, Math.round(f.days_left)) })} · {t(`dashboard.conf_${f.confidence}`)}
     </p>
   )
+}
+
+
+function UsageStats({ productId, unit }: { productId: string; unit: string }) {
+  const { t, i18n } = useTranslation()
+  const q = useQuery({
+    queryKey: ['stats', 'monthly', productId],
+    queryFn: () => get<{ month: string; added: number; removed: number }[]>(`/stats/products/${productId}/monthly`),
+  })
+  return <Card>
+    <h2 className="mb-3 text-lg font-bold">{t('product.monthlyUsage')}</h2>
+    <p className="mb-3 text-sm text-ink-500">{t('product.usageHint', { unit })}</p>
+    {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : !q.data ? <Skeleton className="h-24" /> : q.data.length === 0 ?
+      <p className="text-sm text-ink-500">{t('product.noHistory')}</p> :
+      <div className="max-h-80 overflow-auto"><table className="w-full text-sm tabular-nums">
+        <thead><tr><th className="py-2 text-left">{t('product.month')}</th><th className="text-right">{t('stats.added')}</th><th className="text-right">{t('stats.removed')}</th></tr></thead>
+        <tbody>{q.data.map((row) => <tr key={row.month} className="border-t border-cream-200">
+          <td className="py-2">{new Intl.DateTimeFormat(i18n.language, { month: 'long', year: 'numeric' }).format(new Date(`${row.month}-01T12:00:00`))}</td>
+          <td className="text-right">{formatQty(row.added, i18n.language)}</td>
+          <td className="text-right font-bold">{formatQty(row.removed, i18n.language)}</td>
+        </tr>)}</tbody>
+      </table></div>}
+  </Card>
 }

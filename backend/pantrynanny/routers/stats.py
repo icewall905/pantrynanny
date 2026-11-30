@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_session
 from ..security import Principal, get_principal
 from ..services.forecast import forecasts
-from ..services.stats import build_stats
+from ..services.products import get_product
+from ..services.stats import build_stats, monthly_usage
 
 router = APIRouter(tags=["stats"])
 
@@ -72,3 +73,19 @@ async def runout(
         )
         for f in rows
     ]
+
+
+@router.get("/stats/products/{product_id}/monthly")
+async def product_monthly(
+    product_id: uuid.UUID,
+    request: Request,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+):
+    await get_product(session, principal.household_id, product_id, include_deleted=True)
+    return await monthly_usage(
+        session,
+        principal.household_id,
+        product_id,
+        ZoneInfo(request.app.state.settings.timezone),
+    )

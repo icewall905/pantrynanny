@@ -175,3 +175,23 @@ async def test_csv_formula_guard_covers_list_columns_and_leading_space(env):
     h, row = rows[0], rows[1]
     for col in ("name", "barcodes", "allergens", "countries"):
         assert row[h.index(col)].startswith("'"), (col, row[h.index(col)])
+
+
+async def test_product_monthly_usage_and_filter(env):
+    milk, bread = await seed(env)
+    added = env.op("add", 4, product_id=bread["id"], occurred_at="2025-01-31T23:30:00Z")
+    removed = env.op("remove", 1, product_id=bread["id"], occurred_at="2025-02-03T12:00:00Z")
+    await env.ops(added, removed)
+    await env.ops(env.op("adjust", -1, product_id=bread["id"]))
+    r = await env.client.get(f"/api/stats/products/{bread['id']}/monthly", headers=env.member)
+    assert r.status_code == 200
+    feb = next(row for row in r.json() if row["month"] == "2025-02")
+    assert feb == {"month": "2025-02", "added": 4, "removed": 1}
+    assert not any(row["month"] == "2025-01" for row in r.json())
+    await env.ops(env.op("undo", undoes_client_op_id=removed["client_op_id"]))
+    r = await env.client.get(f"/api/stats/products/{bread['id']}/monthly", headers=env.member)
+    assert next(row for row in r.json() if row["month"] == "2025-02")["removed"] == 0
+    r = await env.client.get(f"/api/stats?days=7&product_id={milk['id']}", headers=env.member)
+    assert sum(row["added"] for row in r.json()["daily"]) == 2
+    assert sum(row["removed"] for row in r.json()["daily"]) == 0
+    assert [row["product_id"] for row in r.json()["top_added"]] == [milk["id"]]
