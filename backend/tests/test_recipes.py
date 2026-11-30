@@ -487,6 +487,65 @@ async def test_meal_plan_never_touches_stock_and_shops_for_the_week(env):
     ).status_code == 422
 
 
+async def test_meal_plan_entries_can_be_edited_and_list_missing_names(env):
+    c, h = env.client, env.member
+    await _stock(env, "Æg", 4)
+    rec = (
+        await c.post(
+            "/api/recipes",
+            json={
+                "title": "Omelet",
+                "servings": 2,
+                "ingredients": [{"raw": "3 æg"}, {"raw": "1 dl fløde"}],
+            },
+            headers=h,
+        )
+    ).json()
+    monday = date(2026, 10, 19)
+    note = (
+        await c.post(
+            "/api/meal-plan", json={"day": monday.isoformat(), "title": "Rester"}, headers=h
+        )
+    ).json()
+    # a note becomes a recipe on another day and slot, with a note of its own
+    r = await c.patch(
+        f"/api/meal-plan/{note['id']}",
+        json={
+            "recipe_id": rec["id"],
+            "day": (monday + timedelta(days=1)).isoformat(),
+            "slot": "lunch",
+            "note": "dobbelt portion",
+            "title": None,
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["recipe_title"], body["day"], body["slot"], body["note"]) == (
+        "Omelet",
+        (monday + timedelta(days=1)).isoformat(),
+        "lunch",
+        "dobbelt portion",
+    )
+    assert body["missing"] == 1 and body["missing_items"] == ["fløde"]
+    plan = (await c.get(f"/api/meal-plan?start={monday}&days=7", headers=h)).json()
+    assert plan[0]["missing_items"] == ["fløde"]
+    # dropping the recipe needs a title to fall back on
+    r = await c.patch(f"/api/meal-plan/{note['id']}", json={"recipe_id": None}, headers=h)
+    assert r.status_code == 422
+    r = await c.patch(
+        f"/api/meal-plan/{note['id']}", json={"recipe_id": None, "title": "Takeaway"}, headers=h
+    )
+    assert r.json()["recipe_id"] is None and r.json()["missing_items"] is None
+    # someone else's or unknown recipe
+    r = await c.patch(
+        f"/api/meal-plan/{note['id']}",
+        json={"recipe_id": "00000000-0000-0000-0000-000000000000"},
+        headers=h,
+    )
+    assert r.status_code == 404
+
+
 async def test_recipe_needs_merge_into_existing_list_items(env):
     from decimal import Decimal
 

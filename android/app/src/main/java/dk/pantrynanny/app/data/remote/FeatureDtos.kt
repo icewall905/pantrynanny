@@ -177,8 +177,10 @@ data class MealDto(
     @SerialName("recipe_title") val recipeTitle: String? = null,
     val title: String? = null,
     val servings: Int? = null,
+    val note: String? = null,
     @SerialName("cooked_at") val cookedAt: String? = null,
     val missing: Int? = null,
+    @SerialName("missing_items") val missingItems: List<String>? = null,
 )
 
 @Serializable

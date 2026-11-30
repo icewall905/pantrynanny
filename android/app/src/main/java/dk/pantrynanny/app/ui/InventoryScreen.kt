@@ -44,10 +44,12 @@ import dk.pantrynanny.app.data.local.LocationEntity
 import dk.pantrynanny.app.data.local.ProductWithQty
 import dk.pantrynanny.app.domain.QuantityMath
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 
@@ -59,13 +61,17 @@ data class InventoryUiState(
     val items: List<ProductWithQty> = emptyList(),
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class InventoryViewModel(private val c: AppContainer) : ViewModel() {
+    /** What is in the search box: Compose state, so the field updates in the same frame as the key press. */
+    var queryText by mutableStateOf("")
+        private set
     private val query = MutableStateFlow("")
     private val unknownOnly = MutableStateFlow(false)
     private val locationId = MutableStateFlow<String?>(null)
 
-    private val filters = combine(query, unknownOnly, locationId) { q, u, l -> Triple(q, u, l) }
+    // the list (a DB query) only follows once typing pauses
+    private val filters = combine(query.debounce { if (it.isEmpty()) 0L else 250L }, unknownOnly, locationId) { q, u, l -> Triple(q, u, l) }
 
     private val items = filters.flatMapLatest { (q, u, l) ->
         c.db.productDao().observeProducts(q.trim().lowercase(), if (u) 1 else 0, l)
@@ -80,6 +86,7 @@ class InventoryViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InventoryUiState())
 
     fun setQuery(q: String) {
+        queryText = q
         query.value = q
     }
 
@@ -116,7 +123,7 @@ fun InventoryScreen(container: AppContainer, onOpenProduct: (String) -> Unit, st
             TextButton(onClick = { manualOpen = true }) { Text(stringResource(R.string.manual_add_title)) }
         }
         OutlinedTextField(
-            value = ui.query,
+            value = vm.queryText,
             onValueChange = vm::setQuery,
             label = { Text(stringResource(R.string.search_hint)) },
             singleLine = true,

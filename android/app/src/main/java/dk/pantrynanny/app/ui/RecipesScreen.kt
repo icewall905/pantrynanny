@@ -99,6 +99,11 @@ class RecipesViewModel(c: AppContainer) : RemoteVm<RecipesData>(c) {
     var maxMinutes: Int? = null
         private set
 
+    /** What is in the search box: Compose state, so fast typing never loses a letter. */
+    var queryText by mutableStateOf("")
+        private set
+
+    /** The search the list uses: follows [queryText] once typing pauses. */
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
@@ -106,13 +111,13 @@ class RecipesViewModel(c: AppContainer) : RemoteVm<RecipesData>(c) {
 
     /** The cookable list filters live on the phone; other saved recipes come from the server. */
     fun setQuery(q: String) {
-        val wasBlank = _query.value.isBlank()
-        _query.value = q
+        queryText = q
         searchJob?.cancel()
-        if (q.isBlank() && wasBlank) return
         searchJob = viewModelScope.launch {
             if (q.isNotBlank()) delay(300)
-            if (_query.value == q) refresh()
+            val wasBlank = _query.value.isBlank()
+            _query.value = q
+            if (!(q.isBlank() && wasBlank)) refresh()
         }
     }
 
@@ -167,7 +172,7 @@ fun RecipesScreen(
         }
         FoodTabs(onRecipes = true, onSelectRecipes = {}, onSelectPlan = onPlan)
         OutlinedTextField(
-            value = query,
+            value = vm.queryText,
             onValueChange = vm::setQuery,
             label = { Text(stringResource(R.string.recipes_search_hint)) },
             singleLine = true,
@@ -589,7 +594,7 @@ private fun CookDialog(a: AvailabilityDto, onDismiss: () -> Unit, onConfirm: (Li
     )
 }
 
-private val SLOTS = listOf("breakfast", "lunch", "dinner", "snack")
+val SLOTS = listOf("breakfast", "lunch", "dinner", "snack")
 
 @Composable
 fun slotLabel(slot: String): String = when (slot) {

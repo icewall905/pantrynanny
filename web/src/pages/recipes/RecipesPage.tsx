@@ -1,12 +1,13 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { BookOpen, ChevronLeft, ChevronRight, Clock, Download, Link2, Plus, Puzzle, Sparkles } from 'lucide-react'
 import { get, post, qs } from '../../api/client'
 import { COURSES, totalMinutes, type Course, type RecipeDraft, type RecipeSummary } from '../../api/recipes'
 import { Badge, Button, Chip, EmptyState, ErrorState, Field, Input, ListSkeleton, Modal, PageHeader, Tabs } from '../../components/ui'
 import { useToast } from '../../components/Toast'
+import { SearchField } from '../../components/SearchField'
 import { ApiError } from '../../api/client'
 import { cn } from '../../lib/format'
 import { categoriesOf, inCategory, isAntiInflammatory, matchesRecipe, pageOf } from '../../lib/recipeSearch'
@@ -77,6 +78,7 @@ export default function RecipesPage() {
     queryKey: ['recipes', 'all', q],
     queryFn: () => get<RecipeSummary[]>(`/recipes${q ? `?q=${encodeURIComponent(q)}` : ''}`),
     enabled: tab === 'all',
+    placeholderData: keepPreviousData, // keep the list while the next search loads
   })
   const data = tab === 'cook' ? suggest : all
   const categories = useMemo(() => categoriesOf(data.data ?? []), [data.data])
@@ -118,12 +120,12 @@ export default function RecipesPage() {
       />
       {tab === 'cook' ? (
         <>
-          <Input
+          <SearchField
             className="mb-3"
-            type="search"
+            delay={200}
             placeholder={t('recipes.cookSearch')}
             value={find}
-            onChange={(e) => setFind(e.target.value)}
+            onSearch={setFind}
             aria-label={t('recipes.cookSearch')}
             data-testid="recipe-cook-search"
           />
@@ -155,7 +157,7 @@ export default function RecipesPage() {
         </>
       ) : (
         <div className="mb-4 flex flex-wrap gap-2">
-          <Input className="min-w-0 flex-1" placeholder={t('recipes.search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('recipes.search')} />
+          <SearchField className="min-w-0 flex-1" placeholder={t('recipes.search')} value={q} onSearch={setQ} aria-label={t('recipes.search')} data-testid="recipe-all-search" />
           <CategorySelect categories={categories} value={cat} onChange={setCategory} />
           <Chip active={antiInfl} onClick={() => setAntiInfl(!antiInfl)}>
             {t('recipes.antiInflammatory')}

@@ -203,7 +203,7 @@
     <string name="open_web">Open the web app</string>
     <string name="package_size">Package: %1$s %2$s</string>
     <string name="plan">Plan</string>
-    <string name="plan_add_hint">Plan recipes from the recipe. Here you can write e.g. “Leftovers”.</string>
+    <string name="plan_add_hint">No recipe? Write e.g. “Leftovers”.</string>
     <string name="plan_empty">Nothing planned</string>
     <string name="plan_no_deduction">Planned meals are not taken out of stock. Use “Cook this” on the recipe.</string>
     <string name="plan_subtitle">Planning never changes stock</string>
@@ -292,4 +292,11 @@
     <string name="manual_bad_date">Write the date as YYYY-MM-DD</string>
     <string name="shopping_reset">Reset shopping list</string>
     <string name="shopping_reset_confirm">Remove all %1$s items from the shopping list?</string>
+    <string name="plan_add_title">Add meal</string>
+    <string name="plan_edit_title">Edit meal</string>
+    <string name="plan_change_recipe">Change</string>
+    <string name="plan_find_recipe">Search recipes</string>
+    <string name="plan_no_recipe_found">No recipes found</string>
+    <string name="plan_note">Note</string>
+    <string name="plan_missing_list">Missing: %1$s</string>
 </resources>

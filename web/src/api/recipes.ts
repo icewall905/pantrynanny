@@ -114,6 +114,7 @@ export interface Meal {
   note: string | null
   cooked_at: ISODateTime | null
   missing: number | null
+  missing_items?: string[] | null
 }
 
 export const totalMinutes = (r: Pick<Recipe, 'prep_min' | 'cook_min'>) => (r.prep_min ?? 0) + (r.cook_min ?? 0)

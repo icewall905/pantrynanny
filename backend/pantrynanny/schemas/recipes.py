@@ -234,6 +234,7 @@ class MealPatch(BaseModel):
     servings: int | None = Field(default=None, ge=1, le=100)
     note: str | None = Field(default=None, max_length=500)
     title: str | None = Field(default=None, max_length=200)
+    recipe_id: UUID | None = None
     cooked: bool | None = None
 
 
@@ -248,6 +249,7 @@ class MealOut(BaseModel):
     note: str | None
     cooked_at: datetime | None
     missing: int | None  # required ingredients not in stock (recipe entries only)
+    missing_items: list[str] | None = None  # their names
 
 
 class PlanShoppingIn(BaseModel):

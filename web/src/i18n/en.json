@@ -672,7 +672,16 @@
     "noDeduction": "Planned meals are not taken out of stock. Use “Cook this” on the recipe when you actually cook.",
     "shopped_one": "{{count}} item added: {{names}}",
     "shopped_other": "{{count}} items added: {{names}}",
-    "nothingToBuy": "You have everything for this week."
+    "nothingToBuy": "You have everything for this week.",
+    "edit": "Edit meal",
+    "editTitle": "Edit meal",
+    "changeRecipe": "Change",
+    "findRecipe": "Search recipes…",
+    "noRecipeFound": "No recipes found",
+    "note": "Note",
+    "servingsN_one": "{{count}} serving",
+    "servingsN_other": "{{count}} servings",
+    "missingTitle": "Missing"
   },
   "activity": {
     "title": "Activity",

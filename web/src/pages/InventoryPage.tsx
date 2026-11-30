@@ -13,7 +13,7 @@ import { QuantityStepper } from '../components/QuantityStepper'
 import { ExpiryDialog, MoveDialog, useAddToShopping } from '../components/StockDialogs'
 import { Badge, Button, EmptyState, ErrorState, ListSkeleton, Menu, Modal, PageHeader, Select } from '../components/ui'
 import { useStockOps } from '../hooks/useStock'
-import { useDebounced } from '../hooks/useDebounced'
+import { SearchField } from '../components/SearchField'
 import { cn } from '../lib/format'
 
 interface RowProps {
@@ -88,8 +88,8 @@ export const InventoryRow = memo(function InventoryRow({
 export default function InventoryPage() {
   const { t } = useTranslation()
   const [sp, setSp] = useSearchParams()
-  const [q, setQ] = useState(sp.get('q') ?? '')
-  const dq = useDebounced(q, 250)
+  // the box keeps keystrokes to itself; only a settled search re-renders the list
+  const [dq, setDq] = useState(sp.get('q') ?? '')
   const location_id = sp.get('location') ?? ''
   const category_id = sp.get('category') ?? ''
   const sort = (sp.get('sort') ?? 'name') as NonNullable<InventoryParams['sort']>
@@ -179,10 +179,12 @@ export default function InventoryPage() {
       <div className="sticky top-12 z-10 -mx-4 mb-4 space-y-2 bg-cream-100/95 px-4 pb-2 pt-1 backdrop-blur lg:top-0 lg:mx-0 lg:px-0">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-ink-500" aria-hidden />
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
+          <SearchField
+            plain
+            delay={250}
+            value={dq}
+            onSearch={setDq}
+            data-testid="inventory-search"
             placeholder={t('inventory.searchPlaceholder')}
             aria-label={t('inventory.search')}
             className="min-h-12 w-full rounded-2xl border-0 bg-surface pl-11 pr-4 text-base shadow-card ring-1 ring-cream-200/70 transition-shadow placeholder:text-ink-300 focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-leaf-500)_18%,transparent)] focus:outline-none focus:ring-leaf-500"

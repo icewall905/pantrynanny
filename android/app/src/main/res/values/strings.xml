@@ -203,7 +203,7 @@
     <string name="open_web">Åbn webappen</string>
     <string name="package_size">Pakning: %1$s %2$s</string>
     <string name="plan">Planlæg</string>
-    <string name="plan_add_hint">Opskrifter planlægges fra opskriften. Her kan du skrive fx “Rester”.</string>
+    <string name="plan_add_hint">Ingen opskrift? Skriv fx “Rester”.</string>
     <string name="plan_empty">Intet planlagt</string>
     <string name="plan_no_deduction">Planlagte måltider trækkes ikke fra lageret. Brug “Lav den” på opskriften.</string>
     <string name="plan_subtitle">Planen ændrer aldrig lageret</string>
@@ -292,4 +292,11 @@
     <string name="manual_bad_date">Skriv datoen som ÅÅÅÅ-MM-DD</string>
     <string name="shopping_reset">Nulstil indkøbslisten</string>
     <string name="shopping_reset_confirm">Fjern alle %1$s varer fra indkøbslisten?</string>
+    <string name="plan_add_title">Tilføj måltid</string>
+    <string name="plan_edit_title">Ret måltid</string>
+    <string name="plan_change_recipe">Skift</string>
+    <string name="plan_find_recipe">Søg opskrift</string>
+    <string name="plan_no_recipe_found">Ingen opskrifter fundet</string>
+    <string name="plan_note">Note</string>
+    <string name="plan_missing_list">Mangler: %1$s</string>
 </resources>

@@ -672,7 +672,16 @@
     "noDeduction": "Planlagte måltider trækkes ikke fra lageret. Brug “Lav den” på opskriften, når I faktisk laver maden.",
     "shopped_one": "{{count}} vare sat på: {{names}}",
     "shopped_other": "{{count}} varer sat på: {{names}}",
-    "nothingToBuy": "I har alt til denne uge."
+    "nothingToBuy": "I har alt til denne uge.",
+    "edit": "Ret måltid",
+    "editTitle": "Ret måltid",
+    "changeRecipe": "Skift",
+    "findRecipe": "Søg i opskrifter…",
+    "noRecipeFound": "Ingen opskrifter fundet",
+    "note": "Note",
+    "servingsN_one": "{{count}} portion",
+    "servingsN_other": "{{count}} portioner",
+    "missingTitle": "Mangler"
   },
   "activity": {
     "title": "Aktivitet",

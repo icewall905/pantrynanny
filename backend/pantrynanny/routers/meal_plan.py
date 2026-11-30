@@ -20,7 +20,12 @@ from ..services.shopping import add_need, shopping_amount, sum_amounts
 router = APIRouter(tags=["meal-plan"])
 
 
-def _out(e: MealPlanEntry, recipe: Recipe | None, missing: int | None) -> MealOut:
+def _out(
+    e: MealPlanEntry,
+    recipe: Recipe | None,
+    missing: int | None,
+    missing_items: list[str] | None = None,
+) -> MealOut:
     return MealOut(
         id=e.id,
         day=e.day,
@@ -32,6 +37,7 @@ def _out(e: MealPlanEntry, recipe: Recipe | None, missing: int | None) -> MealOu
         note=e.note,
         cooked_at=e.cooked_at,
         missing=missing,
+        missing_items=missing_items,
     )
 
 
@@ -80,6 +86,24 @@ async def _get(session: AsyncSession, household_id: uuid.UUID, eid: uuid.UUID) -
     return e
 
 
+async def _outs(
+    session: AsyncSession, household_id: uuid.UUID, entries: list[MealPlanEntry]
+) -> list[MealOut]:
+    """Entries with what each planned recipe still lacks (count and ingredient names)."""
+    recipes = await _recipes(session, household_id, {e.recipe_id for e in entries})
+    products = await rsvc.pantry(session, household_id) if recipes else []
+    out = []
+    for e in entries:
+        r = recipes.get(e.recipe_id)
+        if r and not r.deleted_at:
+            a = rsvc.availability(r, products, servings=e.servings)
+            names = [i.ingredient.name for i in a.items if i.status == "missing"]
+            out.append(_out(e, r, a.missing, names))
+        else:
+            out.append(_out(e, r, None))
+    return out
+
+
 @router.get("/meal-plan", response_model=list[MealOut])
 async def list_plan(
     start: date,
@@ -88,18 +112,7 @@ async def list_plan(
     session: AsyncSession = Depends(get_session),
 ):
     entries = await _entries(session, principal.household_id, start, days)
-    recipes = await _recipes(session, principal.household_id, {e.recipe_id for e in entries})
-    products = await rsvc.pantry(session, principal.household_id) if recipes else []
-    out = []
-    for e in entries:
-        r = recipes.get(e.recipe_id)
-        missing = (
-            rsvc.availability(r, products, servings=e.servings).missing
-            if r and not r.deleted_at
-            else None
-        )
-        out.append(_out(e, r, missing))
-    return out
+    return await _outs(session, principal.household_id, entries)
 
 
 @router.post("/meal-plan", response_model=MealOut, status_code=201)
@@ -108,15 +121,14 @@ async def add_meal(
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ):
-    recipe = None
     if body.recipe_id:
-        recipe = await rsvc.get_recipe(session, principal.household_id, body.recipe_id)
+        await rsvc.get_recipe(session, principal.household_id, body.recipe_id)
     elif not (body.title and body.title.strip()):
         raise AppError(422, "validation_error", "recipe_id or title is required")
     e = MealPlanEntry(household_id=principal.household_id, **body.model_dump())
     session.add(e)
     await session.commit()
-    return _out(e, recipe, None)
+    return (await _outs(session, principal.household_id, [e]))[0]
 
 
 @router.patch("/meal-plan/{eid}", response_model=MealOut)
@@ -131,12 +143,17 @@ async def patch_meal(
     for f in ("day", "slot", "servings", "note", "title"):
         if f in sent and (getattr(body, f) is not None or f in ("note", "servings", "title")):
             setattr(e, f, getattr(body, f))
+    if "recipe_id" in sent:
+        if body.recipe_id is not None:
+            await rsvc.get_recipe(session, principal.household_id, body.recipe_id)
+        elif not ((body.title if "title" in sent else e.title) or "").strip():
+            raise AppError(422, "validation_error", "recipe_id or title is required")
+        e.recipe_id = body.recipe_id
     if "cooked" in sent and body.cooked is not None:
         e.cooked_at = datetime.now(UTC) if body.cooked else None
     e.updated_at = datetime.now(UTC)
     await session.commit()
-    recipes = await _recipes(session, principal.household_id, {e.recipe_id})
-    return _out(e, recipes.get(e.recipe_id), None)
+    return (await _outs(session, principal.household_id, [e]))[0]
 
 
 @router.delete("/meal-plan/{eid}", status_code=204)
