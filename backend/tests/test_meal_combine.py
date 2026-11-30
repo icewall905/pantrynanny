@@ -296,3 +296,17 @@ async def test_model_switch_flapping_is_bounded(env, app):
     with pytest.raises(Exception):  # noqa: B017
         await ai.chat([{"role": "user", "content": "hi"}])
     assert len(calls) == 2
+
+
+async def test_app_uses_background_plan_made_in_other_language(env, app):
+    from pantrynanny.services import meal_combine as mc
+
+    mc._failed.clear()
+    await _plan(env, MEATBALLS, MASH)
+    fake = FakeAI([json.dumps(PLAN)])
+    ai = install(app, fake)
+    assert await mc.prepare_upcoming(app.state.sessionmaker, ai, "Europe/Copenhagen") == 1
+    sent = len(fake.requests)
+    r = await _combine(env, locale="en")  # household is da
+    assert r.status_code == 200 and r.json()["cached"] is True
+    assert len(fake.requests) == sent

@@ -268,7 +268,13 @@ async def combine_meal(
         raise AppError(400, "not_enough_recipes", "The meal needs at least two recipes to combine")
     digest = mc.input_hash(pairs, body.locale)
     row = await mc.cached(session, hh, body.day, body.slot)
-    if row is not None and row.input_hash == digest and not body.refresh:
+    # A plan made in the background (in the household's language) is served even when this
+    # app runs in another language: instant beats a minutes-long wait. "refresh" remakes it.
+    if (
+        row is not None
+        and not body.refresh
+        and row.input_hash in {mc.input_hash(pairs, x) for x in mc.LOCALES}
+    ):
         return _combined_out(row, cached=True)
     payload, model, created_at = await mc.generate(
         session, ai, hh, body.day, body.slot, pairs, body.locale, digest
