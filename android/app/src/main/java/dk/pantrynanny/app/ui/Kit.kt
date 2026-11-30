@@ -18,23 +18,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dk.pantrynanny.app.R
 import dk.pantrynanny.app.data.remote.ApiResult
+import dk.pantrynanny.app.ui.design.EmptyState
 
 /** Result of an online call, for screens that show server data (shopping, recipes, ...). */
 sealed interface Load<out T> {
@@ -56,20 +58,12 @@ fun <T> LoadBox(load: Load<T>, onRetry: () -> Unit, content: @Composable (T) -> 
         Load.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-        is Load.Failed -> Column(
-            Modifier.fillMaxWidth().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                stringResource(if (load.offline) R.string.load_offline else R.string.load_failed),
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (!load.offline && load.message != null) {
-                Text(load.message, style = MaterialTheme.typography.bodySmall)
-            }
-            Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-        }
+        is Load.Failed -> EmptyState(
+            emoji = if (load.offline) "📡" else "⚠️",
+            title = stringResource(if (load.offline) R.string.load_offline else R.string.load_failed),
+            body = load.message?.takeIf { !load.offline },
+            action = { Button(onClick = onRetry) { Text(stringResource(R.string.retry)) } },
+        )
         is Load.Ok -> content(load.value)
     }
 }
@@ -92,7 +86,7 @@ fun ScreenHeader(
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -101,7 +95,7 @@ fun ScreenHeader(
     }
 }
 
-/** A rounded card with an optional title. */
+/** A rounded (20 dp) card on surfaceContainerLow with an optional title inside it. */
 @Composable
 fun SectionCard(
     title: String? = null,
@@ -109,26 +103,31 @@ fun SectionCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
+    val shape = RoundedCornerShape(PantryRadius.card)
+    val color = MaterialTheme.colorScheme.surfaceContainerLow
+    val inner: @Composable () -> Unit = {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
+    if (onClick != null) {
+        Surface(onClick = onClick, shape = shape, color = color, modifier = modifier.fillMaxWidth(), content = inner)
+    } else {
+        Surface(shape = shape, color = color, modifier = modifier.fillMaxWidth(), content = inner)
+    }
 }
 
-/** Small coloured label ("mangler", "hjemme", "2 dage"). */
+/** Small coloured label ("mangler", "hjemme", "2 dage"): 6 dp corners, [color] text on a tint of it. */
 @Composable
 fun Pill(text: String, color: Color = MaterialTheme.colorScheme.secondary) {
     Box(
         Modifier
-            .background(color.copy(alpha = 0.18f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 3.dp),
+            .clip(RoundedCornerShape(PantryRadius.pill))
+            .background(color.copy(alpha = 0.16f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
-        Text(text, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        Text(text, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -150,7 +149,7 @@ fun ListRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showImage) {
-            ProductImage(imageUrl, null, Modifier.size(44.dp))
+            ProductImage(imageUrl, null, Modifier.size(44.dp).clip(RoundedCornerShape(PantryRadius.icon)))
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -170,6 +169,7 @@ fun EmptyText(text: String) {
         text,
         modifier = Modifier.fillMaxWidth().padding(24.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
     )
 }
 

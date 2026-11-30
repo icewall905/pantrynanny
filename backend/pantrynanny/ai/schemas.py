@@ -1,3 +1,4 @@
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -90,3 +91,43 @@ class StatusOut(BaseModel):
     reachable: bool
     model: str | None
     features: dict[str, bool] = Field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- complete meal
+
+MealSlot = Literal["breakfast", "lunch", "dinner", "snack"]
+
+
+class MealCombineIn(BaseModel):
+    day: date
+    slot: MealSlot = "dinner"
+    refresh: bool = False
+    locale: Literal["da", "en"] = "da"
+
+
+class CombinedIngredient(BaseModel):
+    name: str
+    amount: float | None = None
+    unit: str | None = None
+    dish: str
+
+
+class CombinedStep(BaseModel):
+    at_min: int
+    duration_min: int
+    step: str
+    dish: str  # a dish title, or "all" for shared work
+
+
+class MealCombinedOut(BaseModel):
+    day: date
+    slot: str
+    title: str
+    total_minutes: int
+    dishes: list[str]
+    ingredients: list[CombinedIngredient]
+    timeline: list[CombinedStep]
+    tips: list[str] = Field(default_factory=list)
+    model: str | None = None
+    cached: bool = False
+    created_at: datetime | None = None

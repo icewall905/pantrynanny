@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -84,6 +85,7 @@ private fun hasCameraPermission(context: Context) =
 fun ScannerScreen(vm: ScannerViewModel, snackbar: SnackbarHostState, onRegisterProduct: (String) -> Unit) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     KeepScreenOn()
     var frameGrabber by remember { mutableStateOf<(() -> Bitmap?)?>(null) }
@@ -103,8 +105,8 @@ fun ScannerScreen(vm: ScannerViewModel, snackbar: SnackbarHostState, onRegisterP
             snackbar.currentSnackbarData?.dismiss()
             scope.launch {
                 val result = snackbar.showSnackbar(
-                    context.getString(R.string.snack_unknown),
-                    actionLabel = context.getString(R.string.action_register),
+                    resources.getString(R.string.snack_unknown),
+                    actionLabel = resources.getString(R.string.action_register),
                     duration = SnackbarDuration.Long,
                 )
                 if (result == SnackbarResult.ActionPerformed) vm.register(clientOpId)
@@ -223,7 +225,7 @@ fun ScannerScreen(vm: ScannerViewModel, snackbar: SnackbarHostState, onRegisterP
         if (manualOpen) {
             ManualAddDialog((context.applicationContext as PantryApp).container, onDismiss = { manualOpen = false }, onDone = { name ->
                 manualOpen = false
-                scope.launch { snackbar.showSnackbar(context.getString(R.string.manual_added, name)) }
+                scope.launch { snackbar.showSnackbar(resources.getString(R.string.manual_added, name)) }
             })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -342,22 +344,24 @@ private fun LastScanCard(
     onExpiry: (ExpiryChip) -> Unit = {},
     onLocation: (String) -> Unit = {},
 ) {
-    Card(
-        Modifier
+    Surface(
+        shape = RoundedCornerShape(PantryRadius.card),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (alreadyCounted) Modifier.border(3.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                if (alreadyCounted) Modifier.border(3.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(PantryRadius.card))
                 else Modifier
             ),
     ) {
-        Column(Modifier.padding(10.dp)) {
+        Column(Modifier.padding(12.dp)) {
             if (last == null) {
                 Text(stringResource(R.string.scan_prompt), fontSize = 18.sp)
             } else {
                 val sign = if (last.entry.type == "add") "+" else "−"
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (last.prodImageUrl != null) {
-                        ProductImage(last.prodImageUrl, rowTitle(last), Modifier.size(56.dp))
+                        ProductImage(last.prodImageUrl, rowTitle(last), Modifier.size(56.dp).clip(RoundedCornerShape(PantryRadius.icon)))
                         Spacer(Modifier.padding(horizontal = 4.dp))
                     }
                     Text(

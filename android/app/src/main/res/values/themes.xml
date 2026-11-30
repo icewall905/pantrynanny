@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark by default, like the web app; the window background matches the Compose theme (no white flash). -->
-    <style name="Theme.PantryNanny" parent="@android:style/Theme.Material.NoActionBar">
+    <!-- Follows the system light/dark mode until Compose applies the chosen one; the window background matches the Compose theme. -->
+    <style name="Theme.PantryNanny" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/pn_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

@@ -79,7 +79,17 @@ data class ShoppingItemDto(
     val note: String? = null,
     val store: String? = null,
     val checked: Boolean = false,
+    /** Emoji picked for the item (also fixes its aisle). */
+    val icon: String? = null,
+    @Serializable(with = dk.pantrynanny.app.domain.offers.FlexibleDouble::class) val price: Double? = null,
+    /** PantryNanny offer uuid the item was added from. */
+    @SerialName("offer_id") val offerId: String? = null,
+    @SerialName("offer_valid_until") val offerValidUntil: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
 )
+
+@Serializable
+data class FromOfferDto(val status: String = "added", val item: ShoppingItemDto? = null)
 
 @Serializable
 data class IngredientDto(

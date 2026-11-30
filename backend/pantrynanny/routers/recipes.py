@@ -31,6 +31,7 @@ from ..schemas.recipes import (
 )
 from ..security import Principal, get_principal
 from ..services import recipes as svc
+from ..services import suggest_cache
 from ..services.households import get_household_settings
 from ..services.lookup.media import InvalidImage, store_image
 from ._common import parse_if_match
@@ -92,27 +93,73 @@ def _rows(pairs, include: str) -> list:
     return [RecipeSummary(recipe=svc.recipe_out(r), availability=a) for r, a in pairs]
 
 
+async def _cached(
+    request: Request,
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    servings: int | None,
+    if_none_match: str | None,
+) -> tuple[suggest_cache.Entry | None, dict[str, str]]:
+    """Every recipe with its availability, from the cache (see services.suggest_cache).
+    Returns no entry when the client's copy (If-None-Match) is still current."""
+    fingerprint = await suggest_cache.fingerprint(session, household_id)
+    soon, today = await _soon_days(session, household_id), _today(request)
+    key = (household_id, fingerprint, servings, today, soon)
+    tag = suggest_cache.etag(
+        key, [("@path", request.url.path), *request.query_params.multi_items()]
+    )
+    headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
+    if suggest_cache.matches(if_none_match, tag):
+        return None, headers
+    build = suggest_cache.builder(
+        session, household_id, servings=servings, today=today, soon_days=soon
+    )
+    return await suggest_cache.CACHE.get(key, build), headers
+
+
+async def _select(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    entry: suggest_cache.Entry,
+    q: str | None,
+    filters: dict,
+) -> list[suggest_cache.Pair]:
+    """The cached rows matching the search and tag/category/course filters (title order)."""
+    snaps = [r for r, _ in entry.rows]
+    if q:
+        ids = await svc.search_ids(session, household_id, q)
+        snaps = [r for r in snaps if r.id in ids]
+    snaps = svc.filter_labels(snaps, filters["tags"], filters["categories"])
+    snaps = svc.filter_course(snaps, filters["courses"], filters["exclude_courses"])  # type: ignore[arg-type]
+    keep = {r.id for r in snaps}
+    return [(r, a) for r, a in entry.rows if r.id in keep]
+
+
+def _json(entry: suggest_cache.Entry, pairs, include: str, headers: dict) -> Response:
+    return Response(entry.body(pairs, include), media_type="application/json", headers=headers)
+
+
 @router.get("/recipes", response_model=list[RecipeSummary] | list[RecipeBrief])
 async def list_recipes(
     request: Request,
     q: str | None = Query(default=None, max_length=200),
     include: Include = "full",
     filters: dict = Depends(_filters),
+    if_none_match: str | None = Header(default=None),
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ):
     """All saved recipes (by title) with what is in the house. `include=summary` returns one
-    flat row per recipe without instructions or ingredient objects."""
-    recipes = await svc.list_recipes(
-        session, principal.household_id, q, tags=filters["tags"], categories=filters["categories"]
-    )
-    recipes = svc.filter_course(recipes, filters["courses"], filters["exclude_courses"])
-    products = await svc.pantry(session, principal.household_id)
-    soon, today = await _soon_days(session, principal.household_id), _today(request)
-    pairs = [(r, svc.availability(r, products, today=today, soon_days=soon)) for r in recipes]
+    flat row per recipe without instructions or ingredient objects. Sends an ETag and answers
+    304 to a matching If-None-Match."""
+    hid = principal.household_id
+    entry, headers = await _cached(request, session, hid, None, if_none_match)
+    if entry is None:
+        return Response(status_code=304, headers=headers)
+    pairs = await _select(session, hid, entry, q, filters)
     if filters["min_ingredients"] is not None:
         pairs = [(r, a) for r, a in pairs if a.required >= filters["min_ingredients"]]
-    return _rows(pairs, include)
+    return _json(entry, pairs, include, headers)
 
 
 @router.get("/recipes/suggest", response_model=list[RecipeSummary] | list[RecipeBrief])
@@ -126,6 +173,7 @@ async def what_can_we_cook(
     q: str | None = Query(default=None, max_length=200, description="Title or tag contains"),
     include: Include = "full",
     filters: dict = Depends(_filters),
+    if_none_match: str | None = Header(default=None),
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ):
@@ -133,24 +181,23 @@ async def what_can_we_cook(
     recipes missing at most `max_missing` required ingredients (default: one shopping trip
     item) are suggested; see services.recipes.rank for the order. Returns every match unless
     `limit` is given (clients page the list themselves). `show_all` keeps every recipe in the
-    same order (most of it in the house first)."""
-    recipes = await svc.list_recipes(
-        session, principal.household_id, q, tags=filters["tags"], categories=filters["categories"]
-    )
-    recipes = svc.filter_course(recipes, filters["courses"], filters["exclude_courses"])
-    products = await svc.pantry(session, principal.household_id)
-    soon, today = await _soon_days(session, principal.household_id), _today(request)
-    pairs = [
-        (r, svc.availability(r, products, servings=servings, today=today, soon_days=soon))
-        for r in recipes
-    ]
+    same order (most of it in the house first).
+
+    The matching is cached per household until a recipe, product, stock lot, substitute or
+    setting changes (services.suggest_cache). Sends an ETag and answers 304 to a matching
+    If-None-Match."""
+    hid = principal.household_id
+    entry, headers = await _cached(request, session, hid, servings, if_none_match)
+    if entry is None:
+        return Response(status_code=304, headers=headers)
+    pairs = await _select(session, hid, entry, q, filters)
     ranked = svc.rank(
-        pairs,
+        pairs,  # type: ignore[arg-type]
         max_minutes=max_minutes,
         max_missing=None if show_all else max_missing,
         min_ingredients=filters["min_ingredients"],
     )
-    return _rows(ranked if limit is None else ranked[:limit], include)
+    return _json(entry, ranked if limit is None else ranked[:limit], include, headers)
 
 
 @router.post("/recipes/parse", response_model=list[ParsedLine])

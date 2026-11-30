@@ -1,7 +1,9 @@
 """Optional three-way shopping bridge. Run with --check before enabling the service.
 
-Only names and completion are shared. Absence from HA/LifeHub is never interpreted as
-deletion; PantryNanny never hides items, so an item removed there counts as completed.
+Names and completion are shared; PantryNanny and LifeHub also share an offer's store and price,
+which LifeHub keeps in the name as "Name (Store - 12.50kr)" (its own offer label). Absence
+from HA/LifeHub is never interpreted as deletion; PantryNanny never hides items, so an item
+removed there counts as completed.
 Writes remain pending until observed, so cached reads cannot undo local actions.
 """
 
@@ -10,6 +12,7 @@ import asyncio
 import fcntl
 import hashlib
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -36,16 +39,54 @@ class BridgeSettings(BaseSettings):
 REMOVAL_MEANS_DONE = {"pantry"}
 
 
+# LifeHub's offer label (index.js from-offer, ListUtils.kt parseItemName).
+OFFER_TAG = re.compile(r"^(.*?)\s*\(([^()]*?)\s*-\s*([\d.,]+)\s*kr\)\s*$", re.IGNORECASE)
+
+
 def key(name):
     return " ".join(name.split()).casefold()
 
 
+def make_tag(store, price):
+    """[store, price] when both are known, else None (JSON-friendly, compared by value)."""
+    try:
+        price = round(float(price), 2) if price is not None else None
+    except (TypeError, ValueError):
+        price = None
+    store = (store or "").strip()
+    return [store, price] if store and price and price > 0 else None
+
+
+def parse_tag(name):
+    """'Kaffe (Lidl - 59.95kr)' -> ('Kaffe', ['Lidl', 59.95]); untagged -> (name, None)."""
+    m = OFFER_TAG.match(name.strip())
+    if not m or not m.group(1).strip():
+        return name, None
+    return m.group(1).strip(), make_tag(m.group(2), m.group(3).replace(",", "."))
+
+
+def tagged(name, tag):
+    """LifeHub's label: whole kroner without decimals, else two decimals."""
+    if not tag:
+        return name
+    store, price = tag
+    label = str(int(price)) if float(price).is_integer() else f"{price:.2f}"
+    return f"{name} ({store} - {label}kr)"
+
+
 def equivalent(left, right):
-    return key(left["name"]) == key(right["name"]) and left["checked"] == right["checked"]
+    same_tag = "tag" not in left or "tag" not in right or left["tag"] == right["tag"]
+    return (
+        key(left["name"]) == key(right["name"]) and left["checked"] == right["checked"] and same_tag
+    )
 
 
 def fields(item):
-    return {"name": item["name"], "checked": item["checked"]}
+    # Only PantryNanny and LifeHub rows carry a "tag"; Home Assistant gets plain names.
+    out = {"name": item["name"], "checked": item["checked"]}
+    if "tag" in item:
+        out["tag"] = item["tag"]
+    return out
 
 
 class Endpoint:
@@ -85,8 +126,30 @@ class Endpoint:
                 raise ValueError("Invalid shopping item name")
             if not isinstance(row["checked"], bool):
                 raise ValueError("Invalid completion status")
-            result[str(row["id"])] = {**row, "id": str(row["id"])}
+            row = {**row, "id": str(row["id"])}
+            if self.kind == "life":
+                row["name"], row["tag"] = parse_tag(row["name"])
+            elif self.kind == "pantry":
+                row["tag"] = make_tag(row.get("store"), row.get("price"))
+            result[row["id"]] = row
         return result
+
+    def body(self, desired, *, create):
+        """Request body for this list: LifeHub gets the labelled name, PantryNanny the fields."""
+        tag = desired.get("tag")
+        if self.kind == "life":
+            out = {"name": tagged(desired["name"], tag)}
+            if tag:
+                out["store_name"] = tag[0]
+        else:
+            out = {"name": desired["name"]}
+            if tag:
+                out["store"], out["price"] = (tag[0] or "")[:60] or None, tag[1]
+            elif "tag" in desired and not create:
+                out["price"] = None  # the price was dropped elsewhere; keep the store
+        if not create:
+            out["checked"] = desired["checked"]
+        return out
 
     async def create(self, desired):
         if self.kind == "ha":
@@ -100,7 +163,7 @@ class Endpoint:
             )
             # HA's add action returns no UID. The next snapshot confirms the write.
             return None
-        row = await self.request("POST", "/api/shopping", json={"name": desired["name"]})
+        row = await self.request("POST", "/api/shopping", json=self.body(desired, create=True))
         return str(row["id"])
 
     async def update(self, item, desired):
@@ -123,7 +186,7 @@ class Endpoint:
                 "PATCH" if self.kind == "pantry" else "PUT",
                 f"{self.url}/api/shopping/{item['id']}",
                 headers=headers,
-                json=desired,
+                json=self.body(desired, create=False),
             )
             response.raise_for_status()
 
@@ -191,7 +254,12 @@ async def cycle(endpoints, store, now=None):
                 # Do not interpret an unacknowledged write as an external edit.
                 continue
             for field, value in observed.items():
-                if value != link["seen"][field]:
+                if field not in link["seen"]:
+                    # First look at a field (state from before tags were shared): adopt a tag
+                    # the group lacks, never treat the first observation as a removal.
+                    if value is not None and group.get(field) is None:
+                        changes[id(group)].setdefault(field, []).append(value)
+                elif value != link["seen"][field]:
                     changes[id(group)].setdefault(field, []).append(value)
             link["seen"] = observed
         for source in removed:
@@ -222,6 +290,8 @@ async def cycle(endpoints, store, now=None):
             if len(candidates) == 1:
                 group = candidates[0]
                 group["checked"] = group["checked"] or row["checked"]
+                if row.get("tag") and not group.get("tag"):
+                    group["tag"] = row["tag"]
             elif row["checked"]:
                 continue  # Do not import years of completed history.
             else:

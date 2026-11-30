@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dk.pantrynanny.app.domain.ScanDeduplicator
 import dk.pantrynanny.app.domain.ScanMode
@@ -17,6 +18,36 @@ import kotlinx.coroutines.flow.map
 import java.util.UUID
 
 const val DEFAULT_SERVER_URL = ""
+
+/** Light / dark choice ("system", "light", "dark" in DataStore). */
+enum class ThemeMode {
+    System, Light, Dark;
+
+    val key: String get() = name.lowercase()
+
+    companion object {
+        fun fromKey(key: String?): ThemeMode = entries.firstOrNull { it.key == key } ?: System
+    }
+}
+
+/** Bottom-bar items: keys of the UI's NavItem registry (MainActivity). "Mere" is always added last. */
+object NavItemKeys {
+    val ALL = listOf("scan", "inventory", "shopping", "offers", "recipes", "plan", "assistant", "overview", "activity")
+    val DEFAULT = listOf("scan", "inventory", "shopping", "offers", "recipes")
+    const val MIN = 2
+    const val MAX = 5
+
+    /** Known keys only, no duplicates, at most [MAX]; fewer than [MIN] falls back to [DEFAULT]. */
+    fun sanitize(keys: List<String>): List<String> {
+        val clean = keys.map { it.trim() }.filter { it in ALL }.distinct().take(MAX)
+        return if (clean.size < MIN) DEFAULT else clean
+    }
+
+    fun parse(stored: String?): List<String> =
+        if (stored == null) DEFAULT else sanitize(stored.split(','))
+}
+
+const val MAX_RECENT_SEARCHES = 8
 
 data class AppSettings(
     val serverUrl: String = DEFAULT_SERVER_URL,
@@ -38,6 +69,22 @@ data class AppSettings(
     val lastPullAtMs: Long = 0L,
     /** "serverUrl|householdId" the local database belongs to. */
     val cacheOwner: String? = null,
+    val themeMode: ThemeMode = ThemeMode.System,
+    /** Material You (wallpaper) colours on Android 12+; off = PN green brand (opt-in). */
+    val dynamicColor: Boolean = false,
+    /** Bottom-bar item keys in order (see [NavItemKeys]). */
+    val navItems: List<String> = NavItemKeys.DEFAULT,
+    val offersAntiInflammatory: Boolean = false,
+    val offersNonFood: Boolean = false,
+    /** Newest first, at most [MAX_RECENT_SEARCHES]. */
+    val offersRecentSearches: List<String> = emptyList(),
+    val offersSelectedStores: Set<String> = emptySet(),
+    /** Shopping list grouping: "Store", "Aisle" or "None". */
+    val shoppingGroupBy: String = "Store",
+    /** Shopping list order: "Aisle" (walking order), "Newest", "Az" or "Price". */
+    val shoppingSort: String = "Aisle",
+    /** "Shopping at" store; null = all stores. */
+    val shoppingAtStore: String? = null,
 ) {
     val effectiveRearmMs: Int
         get() = (rearmMsOverride ?: serverRearmMs)
@@ -63,6 +110,16 @@ class SettingsStore(private val context: Context) {
         val userLabel = stringPreferencesKey("user_label")
         val lastPull = longPreferencesKey("last_pull_at")
         val cacheOwner = stringPreferencesKey("cache_owner")
+        val themeMode = stringPreferencesKey("theme_mode")
+        val dynamicColor = booleanPreferencesKey("dynamic_color")
+        val navItems = stringPreferencesKey("nav_items")
+        val offersAntiInflammatory = booleanPreferencesKey("offers_anti_inflammatory")
+        val offersNonFood = booleanPreferencesKey("offers_non_food")
+        val offersRecent = stringPreferencesKey("offers_recent_searches")
+        val offersStores = stringSetPreferencesKey("offers_selected_stores")
+        val shoppingGroupBy = stringPreferencesKey("shopping_group_by")
+        val shoppingSort = stringPreferencesKey("shopping_sort")
+        val shoppingAtStore = stringPreferencesKey("shopping_at_store")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -82,6 +139,16 @@ class SettingsStore(private val context: Context) {
             userLabel = p[Keys.userLabel],
             lastPullAtMs = p[Keys.lastPull] ?: 0L,
             cacheOwner = p[Keys.cacheOwner],
+            themeMode = ThemeMode.fromKey(p[Keys.themeMode]),
+            dynamicColor = p[Keys.dynamicColor] ?: false,
+            navItems = NavItemKeys.parse(p[Keys.navItems]),
+            offersAntiInflammatory = p[Keys.offersAntiInflammatory] ?: false,
+            offersNonFood = p[Keys.offersNonFood] ?: false,
+            offersRecentSearches = p[Keys.offersRecent]?.split('\n')?.filter { it.isNotBlank() }.orEmpty(),
+            offersSelectedStores = p[Keys.offersStores].orEmpty(),
+            shoppingGroupBy = p[Keys.shoppingGroupBy] ?: "Store",
+            shoppingSort = p[Keys.shoppingSort] ?: "Aisle",
+            shoppingAtStore = p[Keys.shoppingAtStore],
         )
     }
 
@@ -133,5 +200,38 @@ class SettingsStore(private val context: Context) {
     suspend fun setServerSettings(rearmMs: Int, removeTimeoutMin: Int) = context.dataStore.edit {
         it[Keys.serverRearm] = rearmMs
         it[Keys.serverTimeout] = removeTimeoutMin
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) = context.dataStore.edit { it[Keys.themeMode] = mode.key }
+    suspend fun setDynamicColor(on: Boolean) = context.dataStore.edit { it[Keys.dynamicColor] = on }
+
+    /** Saves the bar items (sanitised); null resets to the default. */
+    suspend fun setNavItems(keys: List<String>?) = context.dataStore.edit {
+        if (keys == null) it.remove(Keys.navItems) else it[Keys.navItems] = NavItemKeys.sanitize(keys).joinToString(",")
+    }
+
+    suspend fun setOffersAntiInflammatory(on: Boolean) = context.dataStore.edit { it[Keys.offersAntiInflammatory] = on }
+    suspend fun setOffersNonFood(on: Boolean) = context.dataStore.edit { it[Keys.offersNonFood] = on }
+
+    suspend fun setOffersRecentSearches(searches: List<String>) = context.dataStore.edit {
+        it[Keys.offersRecent] = searches.map { s -> s.replace('\n', ' ').trim() }
+            .filter { s -> s.isNotEmpty() }
+            .distinctBy { s -> s.lowercase() }
+            .take(MAX_RECENT_SEARCHES)
+            .joinToString("\n")
+    }
+
+    /** Puts [query] first in the recent searches (case-insensitive dedupe, max [MAX_RECENT_SEARCHES]). */
+    suspend fun addOffersRecentSearch(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        setOffersRecentSearches(listOf(q) + current().offersRecentSearches)
+    }
+
+    suspend fun setOffersSelectedStores(stores: Set<String>) = context.dataStore.edit { it[Keys.offersStores] = stores }
+    suspend fun setShoppingGroupBy(groupBy: String) = context.dataStore.edit { it[Keys.shoppingGroupBy] = groupBy }
+    suspend fun setShoppingSort(sort: String) = context.dataStore.edit { it[Keys.shoppingSort] = sort }
+    suspend fun setShoppingAtStore(store: String?) = context.dataStore.edit {
+        if (store.isNullOrBlank()) it.remove(Keys.shoppingAtStore) else it[Keys.shoppingAtStore] = store
     }
 }

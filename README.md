@@ -45,6 +45,7 @@ on the device first and synchronised exactly once.
   that you confirm with a tap. It never changes anything by itself. Everything else works without it.
 - **Home Assistant** summary endpoint ([docs/home-assistant.md](docs/home-assistant.md)) and an optional
   [shopping-list bridge](docs/shopping-sync.md) connecting PantryNanny, HA and LifeHub.
+- **Offers** (tilbud) pulled from a LifeHub server, linked to the shopping list ([docs/offers.md](docs/offers.md)).
 - Danish UI by default, English available. Dark theme by default, light available (per device).
 - **Android app download** from the web app (Settings and login page), built by every deploy, plus signed GitHub
   Releases for Obtainium. Launcher shortcuts for Scan in/out and the shopping list.
@@ -155,7 +156,7 @@ Admin → Providers.
 | Timers | `pantrynanny-backup.timer` (03:15 nightly), `pantrynanny-healthcheck.timer` (restarts a hung API after 2 failed checks) |
 | Logs | `journalctl -u pantrynanny-api -u pantrynanny-worker` (structured JSON; tokens, cookies and query strings are never logged) |
 | Paths | code `/opt/pantrynanny/current`, data `/var/lib/pantrynanny`, config `/etc/pantrynanny`, backups `/var/backups/pantrynanny` |
-| Admin CLI | `pantrynanny-admin create-user / reset-password / list-users / create-kiosk-code / import-seed / backfill-recipes / repair-recipes / classify-recipes / import-mealie` (Mealie: [docs/mealie-import.md](docs/mealie-import.md)) |
+| Admin CLI | `pantrynanny-admin create-user / reset-password / list-users / create-kiosk-code / import-seed / backfill-recipes / repair-recipes / classify-recipes / import-mealie / offers-refresh` (Mealie: [docs/mealie-import.md](docs/mealie-import.md)) |
 
 ### Backups and restore
 
@@ -203,9 +204,9 @@ Android needs JDK 21 and the Android SDK; see [android/README.md](android/README
 
 | Suite | Command | Last result |
 |---|---|---|
-| Backend (real PostgreSQL) | `cd backend && uv run pytest` | 279 passed |
+| Backend (real PostgreSQL) | `cd backend && uv run pytest` | 391 passed, 1 skipped |
 | Backend lint | `uv run ruff check . && uv run ruff format --check .` | clean |
-| Web unit | `cd web && npm test` | 132 passed |
+| Web unit | `cd web && npm test` | 231 passed |
 | Web lint / types | `npm run lint && npm run typecheck` | clean |
 | Web e2e (real backend, Chromium) | `PN_E2E_BASE_URL=http://127.0.0.1:4173 PN_E2E_USER=… PN_E2E_PASSWORD=… npx playwright test` | 21 passed, 3 skipped (scanner specs are desktop-only) |
 | Android (CI) | `./gradlew testDebugUnitTest assembleDebug lintDebug` | green (unit tests, debug APK, lint) |

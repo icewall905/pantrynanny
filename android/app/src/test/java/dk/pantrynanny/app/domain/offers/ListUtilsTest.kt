@@ -1,0 +1,163 @@
+package dk.pantrynanny.app.domain.offers
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+/** PantryNanny's structured shopping items against offers. */
+class ListUtilsTest {
+    private val today = LocalDate.of(2026, 11, 8)
+
+    private fun offer(id: String, store: String, name: String, price: Double, end: String = "2026-11-14", start: String = "2026-11-02") =
+        Offer(id = id, storeName = store, productName = name, price = price, validityStart = start, validityEnd = end)
+
+    private val agurkNetto = offer("o1", "Netto", "Agurk", 5.0)
+    private val agurkRema = offer("o2", "REMA 1000", "Agurk", 4.0)
+    private val skyr = offer("o3", "Lidl", "MADVÆRKET Skyr naturel", 12.5, end = "2026-11-09")
+    private val oldKaffe = offer("o4", "Netto", "Kaffe", 30.0, end = "2026-11-07")
+    private val offers = indexOffers(listOf(agurkNetto, agurkRema, skyr, oldKaffe))
+
+    private fun enrich(vararg items: ListItem, atStore: String? = null) = enrichItems(items.toList(), offers, atStore, today)
+
+    @Test fun linksByOfferId() {
+        val e = enrich(ListItem("1", "MADVÆRKET Skyr naturel", store = "Lidl", price = 12.5, offerId = "o3")).single()
+        assertSame(skyr, e.offer)
+        assertNull(e.deal)
+        assertEquals("Lidl", e.store)
+        assertEquals("dairy", e.aisle)
+        assertTrue(e.endsSoon)
+        assertFalse(e.ended)
+        assertEquals(ValidityLabel.EndsTomorrow, e.validityLabel)
+    }
+
+    @Test fun linkedOfferTakesStoreAndPriceWhenItemHasNone() {
+        val e = enrich(ListItem("1", "Skyr", offerId = "o3")).single()
+        assertEquals("Lidl", e.store)
+        assertEquals(12.5, e.price!!, 0.0)
+    }
+
+    @Test fun itemPriceWins() {
+        assertEquals(10.0, enrich(ListItem("1", "Skyr", price = 10.0, offerId = "o3")).single().price!!, 0.0)
+    }
+
+    @Test fun endedOfferIsFlagged() {
+        val e = enrich(ListItem("1", "Kaffe", store = "Netto", offerId = "o4")).single()
+        assertTrue(e.ended)
+        assertFalse(e.endsSoon)
+    }
+
+    @Test fun vanishedOfferUsesValidUntilOrCountsAsEnded() {
+        val withDate = enrich(ListItem("1", "Mælk", store = "Netto", offerId = "gone", offerValidUntil = "2026-11-10T00:00:00Z")).single()
+        assertNull(withDate.offer)
+        assertFalse(withDate.ended)
+        assertTrue(withDate.endsSoon)
+        val noDate = enrich(ListItem("2", "Mælk", store = "Netto", offerId = "gone")).single()
+        assertTrue(noDate.ended)
+        // Offers not loaded yet: don't claim anything.
+        assertFalse(enrichItems(listOf(ListItem("3", "Mælk", offerId = "gone")), emptyList(), null, today).single().ended)
+    }
+
+    @Test fun plainItemGetsCheapestDeal() {
+        val e = enrich(ListItem("1", "agurk")).single()
+        assertEquals("Agurk", e.title)
+        assertSame(agurkRema, e.deal)
+        assertNull(e.store)
+        assertEquals(ANY_STORE_KEY, e.storeKey)
+        assertSame(agurkNetto, enrich(ListItem("1", "agurk"), atStore = "Netto").single().deal)
+    }
+
+    @Test fun dealRules() {
+        // A store on the item: no deal hunting.
+        assertNull(enrich(ListItem("1", "Agurk", store = "Lidl")).single().deal)
+        // Every word must match.
+        assertNull(enrich(ListItem("1", "Agurk snack")).single().deal)
+        // More than three words is a description, not a product.
+        assertNull(enrich(ListItem("1", "agurk agurk agurk agurk")).single().deal)
+        // Ended offers don't count.
+        assertNull(enrich(ListItem("1", "kaffe")).single().deal)
+        assertSame(agurkRema, findDeal("Agurk", offers, today = today))
+        assertSame(skyr, findDeal("skyr naturel", offers, today = today))
+    }
+
+    @Test fun legacyTaggedNamesStillLink() {
+        val e = enrich(ListItem("1", "MADVÆRKET Skyr naturel (Lidl - 12.50kr)")).single()
+        assertSame(skyr, e.offer)
+        assertEquals("MADVÆRKET Skyr naturel", e.title)
+        assertEquals("Lidl", e.store)
+        assertEquals(12.5, e.price!!, 0.0)
+        // "*" overrides the tag's store.
+        assertNull(enrich(ListItem("2", "Agurk (Netto - 5kr)", store = ANY_STORE_VALUE)).single().store)
+    }
+
+    @Test fun iconFixesAisle() {
+        assertEquals("frozen", enrich(ListItem("1", "Agurk", icon = "🧊")).single().aisle)
+        assertEquals("produce", enrich(ListItem("1", "Agurk", icon = "❓")).single().aisle)
+    }
+
+    @Test fun groupsByStoreAnyStoreFirstTickedLast() {
+        val entries = enrich(
+            ListItem("1", "Skyr", store = "Lidl", price = 12.0),
+            ListItem("2", "Æbler", store = "Lidl", price = 20.0, checked = true),
+            ListItem("3", "Agurk"),
+            ListItem("4", "Brød", store = "Netto", price = 15.0),
+            ListItem("5", "Mel", store = "Netto", price = 8.0),
+        )
+        val groups = groupEntries(entries, GroupBy.Store, SortBy.Az)
+        assertEquals(listOf(ANY_STORE_KEY, "Netto", "Lidl"), groups.map { it.key })
+        assertTrue(groups[0].isAnyStore)
+        val lidl = groups[2]
+        assertEquals(listOf("Skyr", "Æbler"), lidl.entries.map { it.title })
+        assertEquals(1, lidl.open)
+        assertEquals(2, lidl.total)
+        assertEquals(1, lidl.done)
+        assertEquals(0.5f, lidl.progress, 0f)
+        assertEquals(12.0, lidl.sum, 0.0)
+        assertEquals(23.0, groups[1].sum, 0.0)
+        assertEquals("Alle butikker", groups[0].title(GroupBy.Store, OfferLang.Da))
+        assertEquals("Netto", groups[1].title(GroupBy.Store, OfferLang.En))
+        assertEquals(1 to 5, listProgress(entries))
+    }
+
+    @Test fun groupsByAisleInWalkingOrder() {
+        val entries = enrich(ListItem("1", "Mælk"), ListItem("2", "Rugbrød"), ListItem("3", "Bananer"), ListItem("4", "Rystekugle"))
+        val groups = groupEntries(entries, GroupBy.Aisle, SortBy.Aisle)
+        assertEquals(listOf("produce", "bakery", "dairy", "other"), groups.map { it.key })
+        assertEquals("Brød & bagning", groups[1].title(GroupBy.Aisle, OfferLang.Da))
+    }
+
+    @Test fun sortModes() {
+        val entries = enrich(
+            ListItem("1", "Æbler", price = 20.0, createdAt = "2026-11-01T10:00:00Z"),
+            ListItem("2", "Agurk", price = 5.0, createdAt = "2026-11-03T10:00:00Z"),
+            ListItem("3", "Mælk", createdAt = "2026-11-02T10:00:00Z"),
+            ListItem("4", "Brød", price = 30.0, createdAt = "2026-11-04T10:00:00Z", checked = true),
+        )
+        fun order(sort: SortBy) = groupEntries(entries, GroupBy.None, sort).single().entries.map { it.title }
+        // Danish collation: Æ after Z; ticked always last.
+        assertEquals(listOf("Agurk", "Mælk", "Æbler", "Brød"), order(SortBy.Az))
+        assertEquals(listOf("Agurk", "Mælk", "Æbler", "Brød"), order(SortBy.Newest))
+        assertEquals(listOf("Æbler", "Agurk", "Mælk", "Brød"), order(SortBy.Price))
+        assertEquals(listOf("Agurk", "Æbler", "Mælk", "Brød"), order(SortBy.Aisle))
+    }
+
+    @Test fun offersOnListMatchesByIdNameOrTag() {
+        val items = listOf(
+            ListItem("1", "Skyr", offerId = "o3"),
+            ListItem("2", "agurk", store = "Netto"),
+            ListItem("3", "Agurk (REMA 1000 - 4kr)", checked = true),
+        )
+        assertEquals(setOf("o3", "o1"), offersOnList(items, offers))
+        assertEquals(setOf("o2"), offersOnList(listOf(ListItem("4", "Agurk (REMA 1000 - 4kr)")), offers))
+    }
+
+    @Test fun searchSkipsEndedAndPrefersStore() {
+        assertEquals(listOf(agurkRema, agurkNetto), searchOffers(offers, "agurk", today = today))
+        assertEquals(listOf(agurkNetto, agurkRema), searchOffers(offers, "agurk", store = "Netto", today = today))
+        assertTrue(searchOffers(offers, "kaffe", today = today).isEmpty())
+        assertEquals(listOf(agurkRema, agurkNetto), searchOffers(offers, "cucumber", today = today))
+    }
+}

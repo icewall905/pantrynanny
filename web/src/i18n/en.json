@@ -681,7 +681,18 @@
     "note": "Note",
     "servingsN_one": "{{count}} serving",
     "servingsN_other": "{{count}} servings",
-    "missingTitle": "Missing"
+    "missingTitle": "Missing",
+    "combine": "Complete recipe",
+    "combineTitle": "Complete recipe",
+    "combineRegenerate": "Regenerate",
+    "combineLoading": "Making one combined plan for the dishes… This can take a minute.",
+    "combineIngredients": "Ingredients",
+    "combineTimeline": "Timeline",
+    "combineTips": "Tips",
+    "combineAll": "All dishes",
+    "combineTotal": "About {{min}} min in total · {{dishes}}",
+    "combineAt": "{{min}} min",
+    "combineTakes": "({{min}} min)"
   },
   "activity": {
     "title": "Activity",

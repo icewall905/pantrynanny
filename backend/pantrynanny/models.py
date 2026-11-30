@@ -391,6 +391,10 @@ class ShoppingItem(Base):
     category_id: Mapped[uuid.UUID | None] = _fk("categories.id", nullable=True, ondelete="SET NULL")
     note: Mapped[str | None] = mapped_column(Text)
     store: Mapped[str | None] = mapped_column(String(60))
+    icon: Mapped[str | None] = mapped_column(Text)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    offer_id: Mapped[uuid.UUID | None] = _fk("offers.id", nullable=True, ondelete="SET NULL")
+    offer_valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     checked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(16), default="manual", server_default="manual")
@@ -409,6 +413,55 @@ class ShoppingItem(Base):
             ),
         ),
         Index("ix_shopping_household", "household_id"),
+    )
+
+
+class Offer(Base):
+    """Store offers copied from LifeHub (shared by every household). One row per store offer."""
+
+    __tablename__ = "offers"
+    id: Mapped[uuid.UUID] = _pk()
+    source_id: Mapped[str] = mapped_column(Text)
+    store_name: Mapped[str] = mapped_column(Text)
+    product_name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    quantity: Mapped[str | None] = mapped_column(Text)
+    validity_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validity_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    image_url: Mapped[str | None] = mapped_column(Text)
+    logo_url: Mapped[str | None] = mapped_column(Text)
+    price_per_kg: Mapped[float | None] = mapped_column(Float)
+    price_per_l: Mapped[float | None] = mapped_column(Float)
+    price_per_can: Mapped[float | None] = mapped_column(Float)
+    price_per_item: Mapped[float | None] = mapped_column(Float)
+    aisle: Mapped[str | None] = mapped_column(Text)
+    fetched_at: Mapped[datetime] = _ts()
+
+    __table_args__ = (UniqueConstraint("store_name", "source_id", name="uq_offers_store_source"),)
+
+
+class OfferProductAction(Base):
+    """A household's favourite / hidden offer products (by product and store name)."""
+
+    __tablename__ = "offer_product_actions"
+    id: Mapped[uuid.UUID] = _pk()
+    household_id: Mapped[uuid.UUID] = _fk("households.id", ondelete="CASCADE")
+    product_name: Mapped[str] = mapped_column(Text)
+    store_name: Mapped[str] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = _ts()
+
+    __table_args__ = (
+        UniqueConstraint(
+            "household_id",
+            "product_name",
+            "store_name",
+            "action",
+            name="uq_offer_product_actions",
+        ),
+        CheckConstraint("action IN ('favorite','blacklist')", name="action"),
     )
 
 
@@ -581,3 +634,22 @@ class MealPlanEntry(Base):
     updated_at: Mapped[datetime] = _ts()
 
     __table_args__ = (Index("ix_meal_plan_household_day", "household_id", "day"),)
+
+
+class MealCombined(Base):
+    """AI-combined cooking plan for one meal-plan slot (several recipes cooked together).
+    A cache: ``input_hash`` covers the recipes, servings and locale it was made from."""
+
+    __tablename__ = "meal_combined"
+    id: Mapped[uuid.UUID] = _pk()
+    household_id: Mapped[uuid.UUID] = _fk("households.id", ondelete="CASCADE")
+    day: Mapped[date] = mapped_column(Date)
+    slot: Mapped[str] = mapped_column(String(16))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[Any] = mapped_column(JSONB)
+    model: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _ts()
+
+    __table_args__ = (
+        UniqueConstraint("household_id", "day", "slot", name="uq_meal_combined_slot"),
+    )

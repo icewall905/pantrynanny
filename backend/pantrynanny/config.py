@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     ai_model: str = ""
     ai_timeout_s: float = 90.0
 
+    # LifeHub instance whose /api/offers/* and /api/offer-monitors/* feed the offers pages.
+    # Unset: no offers (browse is empty; deals, monitors and refresh answer 503).
+    offers_lifehub_url: str | None = None
+    offers_refresh_min: int = 30
+
     # Request body limits (bytes).
     max_json_body: int = 2 * 1024 * 1024
     max_upload_body: int = 10 * 1024 * 1024

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from pantrynanny.shopping_bridge import Endpoint, Store, cycle
+from pantrynanny.shopping_bridge import Endpoint, Store, cycle, parse_tag, tagged
 
 
 class FakeEndpoint:
@@ -244,6 +244,148 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(json.loads(requests[1].content)["status"], ["needs_action", "completed"])
         self.assertEqual(json.loads(requests[2].content)["item"], "stable-uid")
+
+    def test_offer_tag_parse_and_format(self):
+        self.assertEqual(
+            parse_tag("MAMMEN Hytteost (Lidl - 14.95kr)"), ("MAMMEN Hytteost", ["Lidl", 14.95])
+        )
+        self.assertEqual(parse_tag("Kaffe (Netto - 59,5 kr)"), ("Kaffe", ["Netto", 59.5]))
+        self.assertEqual(parse_tag("agurk"), ("agurk", None))
+        self.assertEqual(parse_tag("Æg (hvide)"), ("Æg (hvide)", None))
+        self.assertEqual(tagged("Baguette", ["Lidl", 5.0]), "Baguette (Lidl - 5kr)")
+        self.assertEqual(tagged("Kaffe", ["Lidl", 59.9]), "Kaffe (Lidl - 59.90kr)")
+        self.assertEqual(tagged("Kaffe", None), "Kaffe")
+
+    async def test_offer_tag_round_trips_without_duplicates(self):
+        # PantryNanny offer item -> LifeHub labelled name; LifeHub reads it back as the same item.
+        self.endpoints["pantry"].rows = {"1": {**row(name="Kaffe"), "tag": ["Lidl", 59.95]}}
+        self.endpoints["life"] = LifeFake()
+        for at in range(0, 300, 30):
+            await self.tick(at)
+        life = self.endpoints["life"]
+        self.assertEqual([r["raw"] for r in life.raw.values()], ["Kaffe (Lidl - 59.95kr)"])
+        self.assertEqual(len(life.creates), 1)
+        self.assertFalse(life.updates)
+        self.assertEqual(len(self.endpoints["pantry"].rows), 1)
+        self.assertEqual(self.endpoints["ha"].rows["1"]["name"], "Kaffe")
+        # a price change in PantryNanny relabels the LifeHub item
+        self.endpoints["pantry"].rows["1"]["tag"] = ["Lidl", 49.0]
+        await self.tick(300)
+        await self.tick(330)
+        self.assertEqual([r["raw"] for r in life.raw.values()], ["Kaffe (Lidl - 49kr)"])
+        self.assertEqual(len(self.store.state["groups"]), 1)
+
+    async def test_lifehub_offer_item_reaches_pantry_with_store_and_price(self):
+        self.endpoints["life"] = LifeFake()
+        self.endpoints["life"].raw = {
+            "7": {"id": "7", "raw": "Agurk (Netto - 5kr)", "checked": False}
+        }
+        for at in range(0, 150, 30):
+            await self.tick(at)
+        pantry = self.endpoints["pantry"]
+        self.assertEqual(
+            pantry.creates, [{"name": "Agurk", "checked": False, "tag": ["Netto", 5.0]}]
+        )
+        self.assertEqual(len(pantry.rows), 1)
+        self.assertFalse(self.endpoints["life"].creates)
+        self.assertFalse(self.endpoints["life"].updates)
+
+    async def test_existing_untagged_state_adopts_lifehub_tag(self):
+        # State from before tags were shared: the LifeHub label was the item's whole name.
+        self.endpoints["pantry"].rows = {"1": row(name="Kaffe (Lidl - 59.95kr)")}
+        self.endpoints["life"].rows = {"1": row(name="Kaffe (Lidl - 59.95kr)")}
+        await self.tick()
+        await self.tick(30)
+        self.endpoints["pantry"].rows["1"]["tag"] = None
+        self.endpoints["life"] = LifeFake()
+        self.endpoints["life"].raw = {
+            "1": {"id": "1", "raw": "Kaffe (Lidl - 59.95kr)", "checked": False}
+        }
+        for at in range(60, 240, 30):
+            await self.tick(at)
+        self.assertEqual(self.endpoints["pantry"].rows["1"]["name"], "Kaffe")
+        self.assertEqual(self.endpoints["pantry"].rows["1"]["tag"], ["Lidl", 59.95])
+        self.assertEqual(self.endpoints["life"].raw["1"]["raw"], "Kaffe (Lidl - 59.95kr)")
+        self.assertEqual(len(self.store.state["groups"]), 1)
+
+    async def test_endpoint_bodies_carry_tag(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            if request.method == "GET" and "life" in str(request.url):
+                return httpx.Response(
+                    200, json=[{"id": 4, "name": "Kaffe (Lidl - 59.95kr)", "checked": False}]
+                )
+            if request.method == "GET":
+                return httpx.Response(
+                    200,
+                    json=[
+                        {
+                            "id": "a",
+                            "name": "Te",
+                            "checked": False,
+                            "store": "Rema",
+                            "price": 20.0,
+                            "version": 3,
+                        }
+                    ],
+                )
+            return httpx.Response(200, json={"id": 9})
+
+        import json
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            life = Endpoint(client, "life", "https://life.test")
+            pantry = Endpoint(client, "pantry", "https://pantry.test", "t")
+            rows = await life.snapshot()
+            self.assertEqual(rows["4"]["name"], "Kaffe")
+            self.assertEqual(rows["4"]["tag"], ["Lidl", 59.95])
+            prow = (await pantry.snapshot())["a"]
+            self.assertEqual(prow["tag"], ["Rema", 20.0])
+            desired = {"name": "Te", "checked": True, "tag": ["Rema", 20.0]}
+            await life.create(desired)
+            await life.update(rows["4"], desired)
+            await pantry.create(desired)
+            await pantry.update(prow, {**desired, "tag": None})
+        bodies = [json.loads(r.content) for r in requests if r.method != "GET"]
+        self.assertEqual(bodies[0], {"name": "Te (Rema - 20kr)", "store_name": "Rema"})
+        self.assertEqual(
+            bodies[1], {"name": "Te (Rema - 20kr)", "store_name": "Rema", "checked": True}
+        )
+        self.assertEqual(bodies[2], {"name": "Te", "store": "Rema", "price": 20.0})
+        self.assertEqual(bodies[3], {"name": "Te", "price": None, "checked": True})
+
+
+class LifeFake(FakeEndpoint):
+    """LifeHub as the bridge sees it: labelled names in, parsed name + tag out."""
+
+    def __init__(self):
+        super().__init__()
+        self.raw = {}
+
+    async def snapshot(self):
+        out = {}
+        for uid, r in self.raw.items():
+            name, tag = parse_tag(r["raw"])
+            out[uid] = {"id": uid, "name": name, "checked": r["checked"], "tag": tag}
+        return out
+
+    async def create(self, desired):
+        self.creates.append(desired.copy())
+        uid = f"L{len(self.raw) + 1}"
+        self.raw[uid] = {
+            "id": uid,
+            "raw": tagged(desired["name"], desired.get("tag")),
+            "checked": False,
+        }
+        return uid
+
+    async def update(self, item, desired):
+        self.updates.append(desired.copy())
+        self.raw[item["id"]].update(
+            raw=tagged(desired["name"], desired.get("tag")), checked=desired["checked"]
+        )
 
 
 if __name__ == "__main__":

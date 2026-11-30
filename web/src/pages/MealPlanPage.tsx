@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronLeft, ChevronRight, Pencil, Plus, ShoppingBasket, Trash2 } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, ChefHat, Pencil, Plus, RefreshCw, ShoppingBasket, Trash2 } from 'lucide-react'
 import { del, get, patch, post } from '../api/client'
-import type { Meal, RecipeSummary, Slot } from '../api/recipes'
+import { combineMeal, type CombinedMeal, type Meal, type RecipeSummary, type Slot } from '../api/recipes'
 import { Badge, Button, ErrorState, Field, Input, ListSkeleton, Modal, PageHeader, Select } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { SearchField } from '../components/SearchField'
-import { cn, todayISO } from '../lib/format'
+import { cn, formatQty, todayISO } from '../lib/format'
 
 const SLOTS: Slot[] = ['breakfast', 'lunch', 'dinner', 'snack']
 
@@ -41,6 +41,7 @@ export default function MealPlanPage() {
       { replace: true },
     )
   const [dialog, setDialog] = useState<{ day: string; meal?: Meal } | null>(null)
+  const [combined, setCombined] = useState<{ day: string; slot: Slot } | null>(null)
   const startIso = iso(start)
   const plan = useQuery({ queryKey: ['meal-plan', startIso], queryFn: () => get<Meal[]>(`/meal-plan?start=${startIso}&days=7`) })
   const refresh = () => void qc.invalidateQueries({ queryKey: ['meal-plan'] })
@@ -104,7 +105,15 @@ export default function MealPlanPage() {
                     {/* only the meals of the day that have something planned take up room */}
                     {SLOTS.filter((sl) => meals.some((m) => m.slot === sl)).map((sl) => (
                       <section key={sl} data-testid={`plan-slot-${sl}`}>
-                        <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">{t(`plan.slot_${sl}`)}</h3>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500">{t(`plan.slot_${sl}`)}</h3>
+                          {/* several recipes in one meal: one coordinated cooking plan (AI) */}
+                          {meals.filter((m) => m.slot === sl && m.recipe_id).length >= 2 && (
+                            <Button size="sm" variant="ghost" onClick={() => setCombined({ day: key, slot: sl })} data-testid="plan-combine">
+                              <ChefHat className="size-4" /> {t('plan.combine')}
+                            </Button>
+                          )}
+                        </div>
                         <ul className="space-y-1.5">
                           {meals
                             .filter((m) => m.slot === sl)
@@ -122,6 +131,7 @@ export default function MealPlanPage() {
         </ol>
       )}
       <p className="mt-4 text-xs text-ink-500">{t('plan.noDeduction')}</p>
+      {combined && <CombinedMealModal day={combined.day} slot={combined.slot} onClose={() => setCombined(null)} />}
       {dialog && <MealDialog day={dialog.day} meal={dialog.meal} onClose={() => setDialog(null)} onSaved={refresh} />}
     </>
   )
@@ -298,5 +308,101 @@ function MealDialog({ day: initialDay, meal, onClose, onSaved }: { day: string; 
         </div>
       </div>
     </Modal>
+  )
+}
+
+/** "Complete recipe": the slot's recipes as one plan — ingredients per dish, one timeline, tips. */
+function CombinedMealModal({ day, slot, onClose }: { day: string; slot: Slot; onClose: () => void }) {
+  const { t, i18n } = useTranslation()
+  const qc = useQueryClient()
+  const locale = i18n.language.startsWith('en') ? 'en' : 'da'
+  const queryKey = ['meal-combined', day, slot, locale]
+  const q = useQuery({ queryKey, queryFn: () => combineMeal({ day, slot, locale }), staleTime: 0, gcTime: 0, retry: false })
+  const regen = useMutation({
+    mutationFn: () => combineMeal({ day, slot, locale, refresh: true }),
+    onSuccess: (r) => qc.setQueryData(queryKey, r),
+  })
+  const busy = q.isFetching || regen.isPending
+  const plan = regen.isPending ? undefined : q.data
+  const error = regen.error ?? q.error
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={plan?.title ?? t('plan.combineTitle')}
+      footer={
+        <Button variant="ghost" onClick={() => regen.mutate()} disabled={busy} data-testid="plan-combine-regenerate">
+          <RefreshCw className="size-4" /> {t('plan.combineRegenerate')}
+        </Button>
+      }
+    >
+      {busy ? (
+        <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-ink-500" role="status">
+          <RefreshCw className="size-6 animate-spin" />
+          {t('plan.combineLoading')}
+        </div>
+      ) : error ? (
+        <ErrorState error={error} onRetry={() => void q.refetch()} />
+      ) : plan ? (
+        <CombinedMealView plan={plan} />
+      ) : null}
+    </Modal>
+  )
+}
+
+function CombinedMealView({ plan }: { plan: CombinedMeal }) {
+  const { t, i18n } = useTranslation()
+  const dish = (d: string) => (d === 'all' ? t('plan.combineAll') : d)
+  const groups = [...new Set([...plan.dishes, ...plan.ingredients.map((i) => i.dish)])]
+    .map((d) => [d, plan.ingredients.filter((i) => i.dish === d)] as const)
+    .filter(([, items]) => items.length > 0)
+  return (
+    <div className="space-y-5" data-testid="plan-combined">
+      <p className="text-xs text-ink-500">{t('plan.combineTotal', { min: plan.total_minutes, dishes: plan.dishes.join(', ') })}</p>
+      <section>
+        <h3 className="mb-2 font-semibold">{t('plan.combineIngredients')}</h3>
+        <div className="space-y-3">
+          {groups.map(([d, items]) => (
+            <div key={d}>
+              <h4 className="mb-1 text-sm font-semibold text-leaf-700">{dish(d)}</h4>
+              <ul className="space-y-0.5 text-sm">
+                {items.map((i, n) => (
+                  <li key={`${i.name}-${n}`} className="flex gap-3">
+                    <span className="w-20 shrink-0 font-medium tabular-nums">{[i.amount != null ? formatQty(i.amount, i18n.language) : null, i.unit].filter(Boolean).join(' ')}</span>
+                    <span className="min-w-0">{i.name}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h3 className="mb-2 font-semibold">{t('plan.combineTimeline')}</h3>
+        <ol className="space-y-2">
+          {plan.timeline.map((s, n) => (
+            <li key={n} className="flex gap-3 text-sm">
+              <span className="w-14 shrink-0 font-semibold tabular-nums text-leaf-700">{t('plan.combineAt', { min: s.at_min })}</span>
+              <div className="min-w-0">
+                <p>{s.step}</p>
+                <p className="text-xs text-ink-500">
+                  {dish(s.dish)} {s.duration_min > 0 && t('plan.combineTakes', { min: s.duration_min })}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+      {plan.tips.length > 0 && (
+        <section>
+          <h3 className="mb-2 font-semibold">{t('plan.combineTips')}</h3>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {plan.tips.map((tip, n) => (
+              <li key={n}>{tip}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   )
 }

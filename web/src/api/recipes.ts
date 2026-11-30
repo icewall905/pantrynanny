@@ -1,4 +1,5 @@
 import type { ISODate, ISODateTime, UUID } from './types'
+import { post } from './client'
 
 export type Course = 'breakfast' | 'lunch' | 'dinner' | 'side' | 'dessert' | 'baking' | 'drink' | 'snack' | 'condiment'
 export const COURSES: Course[] = ['breakfast', 'lunch', 'dinner', 'side', 'dessert', 'baking', 'drink', 'snack', 'condiment']
@@ -118,3 +119,21 @@ export interface Meal {
 }
 
 export const totalMinutes = (r: Pick<Recipe, 'prep_min' | 'cook_min'>) => (r.prep_min ?? 0) + (r.cook_min ?? 0)
+
+/** Meal plan "complete recipe": the recipes of one meal combined into one cooking plan (AI). */
+export interface CombinedMeal {
+  day: ISODate
+  slot: Slot
+  title: string
+  total_minutes: number
+  dishes: string[]
+  ingredients: { name: string; amount: number | null; unit: string | null; dish: string }[]
+  /** `dish` is a dish title, or "all" for shared work. */
+  timeline: { at_min: number; duration_min: number; step: string; dish: string }[]
+  tips: string[]
+  model: string | null
+  cached: boolean
+}
+
+export const combineMeal = (body: { day: ISODate; slot: Slot; refresh?: boolean; locale: 'da' | 'en' }) =>
+  post<CombinedMeal>('/meal-plan/combine', body, { timeoutMs: 240_000 })

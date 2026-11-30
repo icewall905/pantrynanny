@@ -67,6 +67,14 @@ async def _run(args: argparse.Namespace) -> None:
         if args.command == "import-mealie":
             await _import_mealie(sm, args)
             return
+        if args.command == "offers-refresh":
+            from .services.offers import refresh_from_lifehub
+
+            async with sm() as session:
+                count, fetched_at = await refresh_from_lifehub(session, get_settings())
+                await session.commit()
+            print(f"stored {count} offers (fetched {fetched_at.isoformat()})")
+            return
         if args.command == "copy-recipe-photos":
             await _copy_photos(sm, args)
             return
@@ -421,6 +429,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Store a copy of recipe photos that still link to another website",
     )
     s.add_argument("--household")
+
+    sub.add_parser(
+        "offers-refresh",
+        help="Copy current and upcoming store offers from LifeHub now (PN_OFFERS_LIFEHUB_URL)",
+    )
 
     s = sub.add_parser(
         "classify-recipes",

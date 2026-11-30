@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-11-30 – shopping list and offers in PantryNanny, new Android look
+
+- **Offers (tilbud)** ([docs/offers.md](docs/offers.md)): the backend pulls this week's offers from a LifeHub
+  server (`PN_OFFERS_LIFEHUB_URL`) every 30 minutes and serves them at `/api/offers/*`, with household
+  favourites and hidden products, LifeHub's price-monitor hits ("Deals") and a picture proxy limited to the
+  offers' own hosts. `pantrynanny-admin offers-refresh` refreshes by hand.
+- **Shopping list and offers are linked**: `POST /api/shopping/from-offer`, `/remove-offer`, and shopping items
+  now carry `icon`, `price`, `offer_id` and `offer_valid_until`. The shopping bridge writes such items to LifeHub
+  as `"Name (Store - 12.50kr)"` and reads that label back into store and price.
+- **Android: Tilbud and Indkøb rebuilt** from the LifeHub Shopping and Offers apps: offer search with typo
+  tolerance, filters and sort, Deals, Gemt; the list suggests offers while you type, shows the cheapest current
+  offer for plain items, groups by store or aisle, has a "Handler i <butik>" mode, swipe to tick or delete with
+  undo, an emoji icon picker and share-to-add.
+- **Android: new look** taken from the LifeHub apps — collapsing headers, pill search fields, rounder cards,
+  emoji aisle icons — with light, dark or system theme and optional Material You (Settings → Udseende).
+- **Android: choose the bottom bar** (Settings → Hurtigbjælke): 2–5 of Scan, Lager, Indkøb, Tilbud, Mad,
+  Madplan, Assistent, Overblik, Aktivitet, plus Mere. Default Scan · Lager · Indkøb · Tilbud · Mad. The app
+  opens on the first item.
+- **"What we can make" is fast**: `GET /api/recipes/suggest` and `/api/recipes` are cached per household and
+  invalidated by any change to recipes, products or stock; repeat loads went from about 1.3 s to about 45 ms on
+  500 recipes, with `ETag` / `304`. Android shows the last list at once and refreshes it in the background.
+- **Komplet opskrift** (web and Android): a meal in the plan with two or more recipes (say meatballs, mashed
+  potatoes and salad) gets a button that asks the household's model for one coordinated plan — what to start
+  first, what runs in parallel, shared prep, oven and hob use, everything ready together — built only from those
+  recipes and scaled to the planned servings. `POST /api/meal-plan/combine`; the answer is kept until the
+  recipes change.
+- Migrations `0014_offers` and `0015_meal_combined`.
+
 ## 2026-11-29 – stricter anti-inflammatory toggle
 
 - The **Anti-inflammatory** toggle (web and Android) still needs Mealie's tag, but now also hides tagged recipes

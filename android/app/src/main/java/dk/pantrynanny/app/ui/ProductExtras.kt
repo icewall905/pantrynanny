@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,32 +70,34 @@ fun ProductActions(
 /** Batches per location with expiry; tapping one opens the expiry dialog. */
 @Composable
 fun BatchList(batches: List<BatchEntity>, locations: List<LocationEntity>, onEditExpiry: (BatchEntity) -> Unit) {
-    Text(stringResource(R.string.batches), fontWeight = FontWeight.Bold)
-    val live = batches.filter { it.quantity > QuantityMath.EPSILON }
-    if (live.isEmpty()) Text(stringResource(R.string.no_batches))
-    live.forEach { b ->
-        val loc = locations.firstOrNull { it.id == b.locationId }?.name ?: "-"
-        val days = daysUntil(b.expiresAt)
-        Row(
-            Modifier.fillMaxWidth().clickable { onEditExpiry(b) }.padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(loc, modifier = Modifier.weight(1f))
-            Text(
-                when {
-                    b.expiresAt == null -> stringResource(R.string.expiry_set)
-                    days != null && days < 0 -> stringResource(R.string.expired_on, shortDate(b.expiresAt))
-                    else -> stringResource(R.string.expires, shortDate(b.expiresAt))
-                },
-                color = when {
-                    days != null && days < 0 -> MaterialTheme.colorScheme.error
-                    days != null && days <= 3 -> WarnColor
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-            Text(QuantityMath.format(b.quantity), fontWeight = FontWeight.Bold)
+    SectionCard(stringResource(R.string.batches)) {
+        val live = batches.filter { it.quantity > QuantityMath.EPSILON }
+        if (live.isEmpty()) Text(stringResource(R.string.no_batches), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        live.forEachIndexed { i, b ->
+            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val loc = locations.firstOrNull { it.id == b.locationId }?.name ?: "-"
+            val days = daysUntil(b.expiresAt)
+            Row(
+                Modifier.fillMaxWidth().clickable { onEditExpiry(b) }.padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(loc, modifier = Modifier.weight(1f))
+                Pill(
+                    when {
+                        b.expiresAt == null -> stringResource(R.string.expiry_set)
+                        days != null && days < 0 -> stringResource(R.string.expired_on, shortDate(b.expiresAt))
+                        else -> stringResource(R.string.expires, shortDate(b.expiresAt))
+                    },
+                    when {
+                        days != null && days < 0 -> MaterialTheme.colorScheme.error
+                        days != null && days <= 3 -> WarnColor
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                Text(QuantityMath.format(b.quantity), fontWeight = FontWeight.Bold)
+            }
         }
-        HorizontalDivider()
     }
 }
 
@@ -120,7 +125,7 @@ fun ProductDetailsCard(item: InventoryItemDto, runOut: RunOutDto?) {
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
         p.ingredients?.takeIf { it.isNotBlank() }?.let {
@@ -141,6 +146,7 @@ fun ProductDetailsCard(item: InventoryItemDto, runOut: RunOutDto?) {
         }
     }
     if (item.transactions.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
         SectionCard(stringResource(R.string.history)) {
             item.transactions.take(12).forEach { t ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {

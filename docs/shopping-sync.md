@@ -25,7 +25,9 @@ journal or configuration, and restart it after rotating either token.
 - Two-way additions, renames and check/uncheck actions across all three apps, every 30 seconds.
 - Initial open items merge by name (ignoring case and extra spaces); subsequent updates use IDs.
   Multiple identical names on the same list remain separate items.
-- Quantities, units, product links, notes, stores and icons stay in their original app. Imported
+- Store and price travel as a label: LifeHub gets `"Name (Store - 12.50kr)"` (the format its apps parse),
+  PantryNanny gets the plain name with `store` and `price` set, Home Assistant gets the plain name.
+- Quantities, units, product links, notes and icons stay in their original app. Imported
   PantryNanny items start with quantity one and no product link.
 - Missing items **do not delete or complete other copies**. Providers can hide completed items or
   return cached data. Use check-off to share completion; deletion/clear actions remain local.

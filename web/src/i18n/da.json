@@ -681,7 +681,18 @@
     "note": "Note",
     "servingsN_one": "{{count}} portion",
     "servingsN_other": "{{count}} portioner",
-    "missingTitle": "Mangler"
+    "missingTitle": "Mangler",
+    "combine": "Komplet opskrift",
+    "combineTitle": "Komplet opskrift",
+    "combineRegenerate": "Generér igen",
+    "combineLoading": "Laver én samlet plan for retterne… Det kan tage et minut.",
+    "combineIngredients": "Ingredienser",
+    "combineTimeline": "Tidsplan",
+    "combineTips": "Tips",
+    "combineAll": "Alle retter",
+    "combineTotal": "Ca. {{min}} min i alt · {{dishes}}",
+    "combineAt": "{{min}} min",
+    "combineTakes": "({{min}} min)"
   },
   "activity": {
     "title": "Aktivitet",

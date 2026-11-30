@@ -15,13 +15,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,10 +48,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,8 +64,11 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import android.content.Context
 import dk.pantrynanny.app.AppContainer
 import dk.pantrynanny.app.R
+import dk.pantrynanny.app.data.RecipeSuggestCache
+import dk.pantrynanny.app.data.remote.AppJson
 import dk.pantrynanny.app.data.remote.ApiResult
 import dk.pantrynanny.app.data.remote.AvailabilityDto
+import dk.pantrynanny.app.data.remote.Conditional
 import dk.pantrynanny.app.data.remote.IngredientDto
 import dk.pantrynanny.app.data.remote.MealDto
 import dk.pantrynanny.app.data.remote.RecipeDraftDto
@@ -68,13 +77,21 @@ import dk.pantrynanny.app.data.remote.RecipeSummaryDto
 import dk.pantrynanny.app.data.remote.ShoppingFromDto
 import dk.pantrynanny.app.domain.QuantityMath
 import dk.pantrynanny.app.domain.RecipeFilter
+import dk.pantrynanny.app.ui.design.CollapsingScaffold
+import dk.pantrynanny.app.ui.design.EmptyState
+import dk.pantrynanny.app.ui.design.PillTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -82,6 +99,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.time.LocalDate
+import java.io.IOException
 
 /** "Opskrifter | Madplan": the two halves of the food tab. */
 @Composable
@@ -107,7 +125,18 @@ class RecipesViewModel(c: AppContainer) : RemoteVm<RecipesData>(c) {
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
+    /** Fetches in flight; [updating] is true while any of them runs (the shown list may be cached). */
+    private val inFlight = MutableStateFlow(0)
+    val updating: StateFlow<Boolean> = inFlight.map { it > 0 }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val cache = c.recipeSuggestCache
+    private val listSer = ListSerializer(RecipeSummaryDto.serializer())
     private var searchJob: Job? = null
+    private var cacheJob: Job? = null
+    private var shown = false
+
+    /** Cache key of the list last shown from the server, so an older disk copy never replaces it. */
+    @Volatile private var serverKey: String? = null
 
     /** The cookable list filters live on the phone; other saved recipes come from the server. */
     fun setQuery(q: String) {
@@ -121,30 +150,105 @@ class RecipesViewModel(c: AppContainer) : RemoteVm<RecipesData>(c) {
         }
     }
 
-    override suspend fun fetch(): ApiResult<RecipesData> {
-        val q = _query.value.trim()
-        val ser = ListSerializer(RecipeSummaryDto.serializer())
-        val cookable = when (
-            val r = c.api.get("api/recipes/suggest", ser, mapOf("show_all" to "true") + (maxMinutes?.let { mapOf("max_minutes" to it.toString()) } ?: emptyMap()))
-        ) {
+    private fun suggestQuery(): Map<String, String> =
+        mapOf("show_all" to "true") + (maxMinutes?.let { mapOf("max_minutes" to it.toString()) } ?: emptyMap())
+
+    private fun decode(body: String): List<RecipeSummaryDto>? =
+        try { AppJson.decodeFromString(listSer, body) } catch (_: IllegalArgumentException) { null }
+
+    /** Revalidates the cached list with If-None-Match; keeps the cached one on 304 or when offline. */
+    private suspend fun cookable(params: Map<String, String>): ApiResult<List<RecipeSummaryDto>> {
+        val key = RecipeSuggestCache.key(params)
+        val gen = cache.generation
+        val entry = withContext(Dispatchers.IO) { cache.read(key) }
+        val old = entry?.let { decode(it.body) }
+        return when (val r = c.api.getConditional("api/recipes/suggest", params, entry?.etag?.takeIf { old != null })) {
+            is ApiResult.Ok -> when (val v = r.value) {
+                Conditional.NotModified -> old?.let { ApiResult.Ok(it) }
+                    ?: c.api.get("api/recipes/suggest", listSer, params)
+                is Conditional.Fresh -> {
+                    val list = decode(v.body) ?: return ApiResult.NetworkError(IOException("Unexpected server response"))
+                    withContext(Dispatchers.IO) { cache.write(key, RecipeSuggestCache.Entry(v.etag, v.body), gen) }
+                    ApiResult.Ok(list)
+                }
+            }
+            is ApiResult.NetworkError -> old?.let { ApiResult.Ok(it) } ?: r
+            is ApiResult.HttpError -> r
+        }
+    }
+
+    private suspend fun load(params: Map<String, String>, q: String): ApiResult<RecipesData> {
+        val cookable = when (val r = cookable(params)) {
             is ApiResult.Ok -> r.value
             is ApiResult.HttpError -> return r
             is ApiResult.NetworkError -> return r
         }
         if (q.isEmpty()) return ApiResult.Ok(RecipesData(cookable))
         val ids = cookable.mapTo(HashSet()) { it.recipe.id }
-        val others = (c.api.get("api/recipes", ser, mapOf("q" to q)) as? ApiResult.Ok)?.value
+        val others = (c.api.get("api/recipes", listSer, mapOf("q" to q)) as? ApiResult.Ok)?.value
             ?.filter { it.recipe.id !in ids }.orEmpty()
         return ApiResult.Ok(RecipesData(cookable, others))
     }
 
+    /** Overlapping refreshes (filter, search, actions) can finish out of order: each returns data for the filters current when it ends. */
+    override suspend fun fetch(): ApiResult<RecipesData> {
+        inFlight.update { it + 1 }
+        try {
+            val (params, r) = latest({ suggestQuery() to _query.value.trim() }) { (p, q) -> load(p, q) }
+            if (r is ApiResult.Ok) serverKey = RecipeSuggestCache.key(params.first)
+            return r
+        } finally {
+            inFlight.update { it - 1 }
+        }
+    }
+
+    /** Show the cached list for the current filters at once (if any), then revalidate. */
+    private fun showCachedThenRefresh() {
+        cacheJob?.cancel()
+        inFlight.update { it + 1 }
+        cacheJob = viewModelScope.launch {
+            try {
+                val key = RecipeSuggestCache.key(suggestQuery())
+                val list = withContext(Dispatchers.IO) { cache.read(key)?.let { decode(it.body) } }
+                if (list != null && key == RecipeSuggestCache.key(suggestQuery()) && serverKey != key) {
+                    showData(RecipesData(list, (state.value as? Load.Ok)?.value?.others.orEmpty()))
+                    refresh()
+                } else if (list != null) {
+                    refresh()
+                } else {
+                    refresh(spinner = true)
+                }
+            } finally {
+                inFlight.update { it - 1 }
+            }
+        }
+    }
+
     fun setMax(m: Int?) {
         maxMinutes = m
-        refresh(spinner = true)
+        serverKey = null
+        showCachedThenRefresh()
+    }
+
+    /** The screen came (back) into view; the first time, init is already loading. */
+    fun onShown() {
+        if (shown) refresh() else shown = true
     }
 
     init {
-        refresh()
+        showCachedThenRefresh()
+    }
+}
+
+/**
+ * Runs [load] for the current [params] and repeats while they changed during the call, so a slow
+ * response for old filters is never returned as the answer. Returns the params used with the result.
+ */
+internal suspend fun <P, R> latest(params: () -> P, load: suspend (P) -> R): Pair<P, R> {
+    while (true) {
+        val p = params()
+        val r = load(p)
+        if (p == params()) return p to r
     }
 }
 
@@ -164,144 +268,195 @@ fun RecipesScreen(
     val vm: RecipesViewModel = viewModel(factory = viewModelFactory { initializer { RecipesViewModel(container) } })
     val load by vm.state.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
+    val updating by vm.updating.collectAsStateWithLifecycle()
     CollectMessages(vm.messages, snackbar)
-    LaunchedEffect(Unit) { vm.refresh() }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.tab_food), subtitle = stringResource(R.string.recipes_subtitle)) {
+    LaunchedEffect(Unit) { vm.onShown() }
+    CollapsingScaffold(
+        title = stringResource(R.string.tab_food),
+        subtitle = stringResource(R.string.recipes_subtitle),
+        actions = {
             IconButton(onClick = onNew) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.recipe_new)) }
-        }
-        FoodTabs(onRecipes = true, onSelectRecipes = {}, onSelectPlan = onPlan)
-        OutlinedTextField(
-            value = vm.queryText,
-            onValueChange = vm::setQuery,
-            label = { Text(stringResource(R.string.recipes_search_hint)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        )
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf<Int?>(null, 30, 60).forEach { m ->
-                FilterChip(
-                    selected = vm.maxMinutes == m,
-                    onClick = { vm.setMax(m) },
-                    label = { Text(if (m == null) stringResource(R.string.any_time) else stringResource(R.string.max_minutes, m.toString())) },
-                )
-            }
-        }
-        LoadBox(load, onRetry = { vm.refresh(spinner = true) }) { data ->
-            val categories = remember(data) {
-                (data.cookable + data.others).flatMap { it.recipe.categories }
-                    .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
-            }
-            var picked by rememberSaveable { mutableStateOf<String?>(null) }
-            // remembered on this device: a standing diet choice, not a one-off filter
-            val prefs = LocalContext.current.getSharedPreferences("recipes", Context.MODE_PRIVATE)
-            var antiInfl by remember { mutableStateOf(prefs.getBoolean("anti_inflammatory", false)) }
-            val cat = picked?.takeIf { p -> categories.any { it.equals(p, ignoreCase = true) } }
-            fun keep(s: RecipeSummaryDto) =
-                (cat == null || s.recipe.categories.any { it.equals(cat, ignoreCase = true) }) &&
-                    (!antiInfl || RecipeFilter.isAntiInflammatory(
-                        s.recipe.tags, s.recipe.ingredients.map { it.name.ifBlank { it.raw } }, s.recipe.title,
-                    )) &&
-                    RecipeFilter.matches(query, s.searchFields())
-            val shown = remember(data, query, cat, antiInfl) { data.cookable.filter(::keep) }
-            val others = remember(data, query, cat, antiInfl) { data.others.filter(::keep) }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            FoodTabs(onRecipes = true, onSelectRecipes = {}, onSelectPlan = onPlan)
+            PillTextField(
+                value = vm.queryText,
+                onValueChange = vm::setQuery,
+                placeholder = stringResource(R.string.recipes_search_hint),
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                item(key = "anti") {
+                listOf<Int?>(null, 30, 60).forEach { m ->
                     FilterChip(
-                        selected = antiInfl,
-                        onClick = {
-                            antiInfl = !antiInfl
-                            prefs.edit().putBoolean("anti_inflammatory", antiInfl).apply()
-                        },
-                        label = { Text(stringResource(R.string.anti_inflammatory)) },
+                        selected = vm.maxMinutes == m,
+                        onClick = { vm.setMax(m) },
+                        label = { Text(if (m == null) stringResource(R.string.any_time) else stringResource(R.string.max_minutes, m.toString())) },
                     )
                 }
-                if (categories.isNotEmpty()) {
-                    item {
-                        FilterChip(selected = cat == null, onClick = { picked = null }, label = { Text(stringResource(R.string.all_categories)) })
-                    }
-                    items(categories, key = { "c$it" }) { c ->
-                        FilterChip(
-                            selected = cat.equals(c, ignoreCase = true),
-                            onClick = { picked = if (cat.equals(c, ignoreCase = true)) null else c },
-                            label = { Text(c) },
-                        )
-                    }
+                Spacer(Modifier.weight(1f))
+                if (updating && load is Load.Ok) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        stringResource(R.string.recipes_updating),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
                 }
             }
-            // Saveable and keyed on the filters only: a refresh on coming back keeps the page.
-            var page by rememberSaveable(query, cat, antiInfl, vm.maxMinutes) { mutableStateOf(0) }
-            val pages = RecipeFilter.pageCount(shown.size)
-            if (page > pages - 1) page = pages - 1
-            val listState = rememberLazyListState()
-            val scope = rememberCoroutineScope()
-            fun goTo(p: Int) {
-                page = p
-                scope.launch { listState.scrollToItem(0) }
-            }
-            if (shown.isEmpty() && others.isEmpty()) {
-                EmptyText(
-                    if (query.isNotBlank()) stringResource(R.string.recipes_search_empty, query.trim())
-                    else stringResource(R.string.recipes_empty),
-                )
-            }
-            LazyColumn(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(RecipeFilter.page(shown, page), key = { it.recipe.id }) { s -> RecipeCard(s, onClick = { onOpen(s.recipe.id) }) }
-                if (shown.isNotEmpty()) {
-                    item(key = "pager") {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { goTo(page - 1) }, enabled = page > 0) { Text(stringResource(R.string.page_prev)) }
-                            Text(
-                                stringResource(R.string.page_of, (page + 1).toString(), pages.toString(), shown.size.toString()),
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Center,
+            LoadBox(load, onRetry = { vm.refresh(spinner = true) }) { data ->
+                val categories = remember(data) {
+                    (data.cookable + data.others).flatMap { it.recipe.categories }
+                        .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+                }
+                var picked by rememberSaveable { mutableStateOf<String?>(null) }
+                // remembered on this device: a standing diet choice, not a one-off filter
+                val prefs = LocalContext.current.getSharedPreferences("recipes", Context.MODE_PRIVATE)
+                var antiInfl by remember { mutableStateOf(prefs.getBoolean("anti_inflammatory", false)) }
+                val cat = picked?.takeIf { p -> categories.any { it.equals(p, ignoreCase = true) } }
+                fun keep(s: RecipeSummaryDto) =
+                    (cat == null || s.recipe.categories.any { it.equals(cat, ignoreCase = true) }) &&
+                        (!antiInfl || RecipeFilter.isAntiInflammatory(
+                            s.recipe.tags, s.recipe.ingredients.map { it.name.ifBlank { it.raw } }, s.recipe.title,
+                        )) &&
+                        RecipeFilter.matches(query, s.searchFields())
+                val shown = remember(data, query, cat, antiInfl) { data.cookable.filter(::keep) }
+                val others = remember(data, query, cat, antiInfl) { data.others.filter(::keep) }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "anti") {
+                        FilterChip(
+                            selected = antiInfl,
+                            onClick = {
+                                antiInfl = !antiInfl
+                                prefs.edit().putBoolean("anti_inflammatory", antiInfl).apply()
+                            },
+                            label = { Text(stringResource(R.string.anti_inflammatory)) },
+                        )
+                    }
+                    if (categories.isNotEmpty()) {
+                        item {
+                            FilterChip(selected = cat == null, onClick = { picked = null }, label = { Text(stringResource(R.string.all_categories)) })
+                        }
+                        items(categories, key = { "c$it" }) { c ->
+                            FilterChip(
+                                selected = cat.equals(c, ignoreCase = true),
+                                onClick = { picked = if (cat.equals(c, ignoreCase = true)) null else c },
+                                label = { Text(c) },
                             )
-                            TextButton(onClick = { goTo(page + 1) }, enabled = page < pages - 1) { Text(stringResource(R.string.page_next)) }
                         }
                     }
                 }
-                if (others.isNotEmpty()) {
-                    item(key = "others") {
-                        Text(stringResource(R.string.recipes_other_matches), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                // Saveable and keyed on the filters only: a refresh on coming back keeps the page.
+                var page by rememberSaveable(query, cat, antiInfl, vm.maxMinutes) { mutableStateOf(0) }
+                val pages = RecipeFilter.pageCount(shown.size)
+                if (page > pages - 1) page = pages - 1
+                val listState = rememberLazyListState()
+                val scope = rememberCoroutineScope()
+                fun goTo(p: Int) {
+                    page = p
+                    scope.launch { listState.scrollToItem(0) }
+                }
+                if (shown.isEmpty() && others.isEmpty()) {
+                    EmptyState(
+                        emoji = "🍳",
+                        title = if (query.isNotBlank()) stringResource(R.string.recipes_search_empty, query.trim())
+                        else stringResource(R.string.recipes_empty),
+                    )
+                }
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(RecipeFilter.page(shown, page), key = { it.recipe.id }) { s -> RecipeCard(s, onClick = { onOpen(s.recipe.id) }) }
+                    if (shown.isNotEmpty()) {
+                        item(key = "pager") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { goTo(page - 1) }, enabled = page > 0) { Text(stringResource(R.string.page_prev)) }
+                                Text(
+                                    stringResource(R.string.page_of, (page + 1).toString(), pages.toString(), shown.size.toString()),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                    textAlign = TextAlign.Center,
+                                )
+                                TextButton(onClick = { goTo(page + 1) }, enabled = page < pages - 1) { Text(stringResource(R.string.page_next)) }
+                            }
+                        }
                     }
-                    items(others, key = { "o" + it.recipe.id }) { s -> RecipeCard(s, onClick = { onOpen(s.recipe.id) }) }
+                    if (others.isNotEmpty()) {
+                        item(key = "others") {
+                            Text(
+                                stringResource(R.string.recipes_other_matches),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                            )
+                        }
+                        items(others, key = { "o" + it.recipe.id }) { s -> RecipeCard(s, onClick = { onOpen(s.recipe.id) }) }
+                    }
                 }
             }
         }
     }
 }
 
+/** LifeHub-style card: photo on top (20 dp corners), title, availability pill, time and servings. */
 @Composable
 private fun RecipeCard(s: RecipeSummaryDto, onClick: () -> Unit) {
     val a = s.availability
-    SectionCard(onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (s.recipe.imageUrl != null) ProductImage(s.recipe.imageUrl, null, Modifier.size(64.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(s.recipe.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(PantryRadius.card),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            if (s.recipe.imageUrl != null) {
+                ProductImage(
+                    s.recipe.imageUrl, null,
+                    Modifier.fillMaxWidth().height(160.dp)
+                        .clip(RoundedCornerShape(topStart = PantryRadius.card, topEnd = PantryRadius.card)),
+                )
+            }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        s.recipe.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
                     if (a.missing == 0 && a.swaps > 0) Pill(stringResource(R.string.ready_swaps, a.swaps.toString()), AddColor)
                     else if (a.missing == 0) Pill(stringResource(R.string.all_home), AddColor)
                     else Pill(stringResource(R.string.missing_n, a.missing.toString()), WarnColor)
                 }
                 val meta = listOfNotNull(
-                    s.recipe.totalMinutes.takeIf { it > 0 }?.let { stringResource(R.string.minutes, it.toString()) },
-                    stringResource(R.string.servings, s.recipe.servings.toString()),
+                    s.recipe.totalMinutes.takeIf { it > 0 }?.let { "⏱ " + stringResource(R.string.minutes, it.toString()) },
+                    "🍽 " + stringResource(R.string.servings, s.recipe.servings.toString()),
                 ) + s.recipe.categories.take(2)
-                Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LinearProgressIndicator(
+                    progress = { a.coverage.toFloat() },
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    drawStopIndicator = {},
+                    gapSize = 0.dp,
+                )
+                if (a.usesExpiring.isNotEmpty()) {
+                    Text(stringResource(R.string.uses_up, a.usesExpiring.joinToString(", ")), color = WarnColor, style = MaterialTheme.typography.bodySmall)
+                }
             }
-        }
-        LinearProgressIndicator(progress = { a.coverage.toFloat() }, modifier = Modifier.fillMaxWidth())
-        if (a.usesExpiring.isNotEmpty()) {
-            Text(stringResource(R.string.uses_up, a.usesExpiring.joinToString(", ")), color = WarnColor, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -420,107 +575,111 @@ fun RecipeDetailScreen(
     var planOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize()) {
-        val title = (load as? Load.Ok)?.value?.recipe?.title ?: ""
-        ScreenHeader(title, onBack = onBack)
-        LoadBox(load, onRetry = { vm.refresh(spinner = true) }) { data ->
-            val r = data.recipe
-            val a = data.availability
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                r.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
-                Text(
-                    listOfNotNull(
-                        r.totalMinutes.takeIf { it > 0 }?.let { stringResource(R.string.minutes, it.toString()) },
-                        r.sourceName ?: r.sourceUrl,
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { cookOpen = true }) { Text(stringResource(R.string.cook_this)) }
-                    OutlinedButton(onClick = vm::shopMissing, enabled = a.missing > 0) {
-                        Text(stringResource(R.string.missing_to_list))
+    val title = (load as? Load.Ok)?.value?.recipe?.title ?: ""
+    CollapsingScaffold(title = title, onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            LoadBox(load, onRetry = { vm.refresh(spinner = true) }) { data ->
+                val r = data.recipe
+                val a = data.availability
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    r.imageUrl?.let { url ->
+                        ProductImage(url, r.title, Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(PantryRadius.card)))
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { planOpen = true }) { Text(stringResource(R.string.plan)) }
-                    OutlinedButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
-                    TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.delete)) }
-                }
-                if (cooked.isNotEmpty()) {
-                    OutlinedButton(onClick = vm::undoCook) { Text(stringResource(R.string.undo_cook)) }
-                }
-                SectionCard(stringResource(R.string.ingredients)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.servings, a.servings.toString()), modifier = Modifier.weight(1f))
-                        TextButton(onClick = { vm.setServings(a.servings - 1) }) { Text("−") }
-                        TextButton(onClick = { vm.setServings(a.servings + 1) }) { Text("+") }
-                    }
+                    r.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
                     Text(
-                        if (a.missing == 0 && a.swaps > 0) stringResource(R.string.ready_swaps, a.swaps.toString())
-                        else if (a.missing == 0) stringResource(R.string.all_home)
-                        else stringResource(R.string.coverage, a.have.toString(), a.required.toString()),
+                        listOfNotNull(
+                            r.totalMinutes.takeIf { it > 0 }?.let { stringResource(R.string.minutes, it.toString()) },
+                            r.sourceName ?: r.sourceUrl,
+                        ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    a.items.forEach { row ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(scaledLine(row.ingredient, r.servings, a.servings))
-                                row.product?.let { p ->
-                                    Text(
-                                        stringResource(R.string.matched_product, p.name, QuantityMath.format(p.totalQuantity)),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { cookOpen = true }) { Text(stringResource(R.string.cook_this)) }
+                        OutlinedButton(onClick = vm::shopMissing, enabled = a.missing > 0) {
+                            Text(stringResource(R.string.missing_to_list))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { planOpen = true }) { Text(stringResource(R.string.plan)) }
+                        OutlinedButton(onClick = onEdit) { Text(stringResource(R.string.edit)) }
+                        TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.delete)) }
+                    }
+                    if (cooked.isNotEmpty()) {
+                        OutlinedButton(onClick = vm::undoCook) { Text(stringResource(R.string.undo_cook)) }
+                    }
+                    SectionCard(stringResource(R.string.ingredients)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.servings, a.servings.toString()), modifier = Modifier.weight(1f))
+                            TextButton(onClick = { vm.setServings(a.servings - 1) }) { Text("−") }
+                            TextButton(onClick = { vm.setServings(a.servings + 1) }) { Text("+") }
+                        }
+                        Text(
+                            if (a.missing == 0 && a.swaps > 0) stringResource(R.string.ready_swaps, a.swaps.toString())
+                            else if (a.missing == 0) stringResource(R.string.all_home)
+                            else stringResource(R.string.coverage, a.have.toString(), a.required.toString()),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        a.items.forEach { row ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(scaledLine(row.ingredient, r.servings, a.servings))
+                                    row.product?.let { p ->
+                                        Text(
+                                            stringResource(R.string.matched_product, p.name, QuantityMath.format(p.totalQuantity)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    row.substitute?.let { p ->
+                                        Text(
+                                            stringResource(R.string.use_instead, p.name, QuantityMath.format(p.totalQuantity)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = WarnColor,
+                                        )
+                                    }
                                 }
-                                row.substitute?.let { p ->
-                                    Text(
-                                        stringResource(R.string.use_instead, p.name, QuantityMath.format(p.totalQuantity)),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = WarnColor,
-                                    )
-                                }
+                                StatusPill(row.status)
                             }
-                            StatusPill(row.status)
-                        }
-                        HorizontalDivider()
-                    }
-                }
-                if (r.instructions.isNotEmpty()) {
-                    SectionCard(stringResource(R.string.method)) {
-                        r.instructions.forEachIndexed { i, step ->
-                            Text("${i + 1}. $step", modifier = Modifier.padding(vertical = 4.dp))
+                            HorizontalDivider()
                         }
                     }
+                    if (r.instructions.isNotEmpty()) {
+                        SectionCard(stringResource(R.string.method)) {
+                            r.instructions.forEachIndexed { i, step ->
+                                Text("${i + 1}. $step", modifier = Modifier.padding(vertical = 4.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
                 }
-                Spacer(Modifier.height(24.dp))
-            }
-            if (cookOpen) {
-                CookDialog(a, onDismiss = { cookOpen = false }, onConfirm = { lines ->
-                    cookOpen = false
-                    vm.cook(lines, mealId)
-                })
-            }
-            if (planOpen) {
-                PlanDialog(onDismiss = { planOpen = false }, onSave = { day, slot ->
-                    planOpen = false
-                    vm.plan(day, slot)
-                })
-            }
-            if (confirmDelete) {
-                AlertDialog(
-                    onDismissRequest = { confirmDelete = false },
-                    title = { Text(stringResource(R.string.recipe_delete_q)) },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            confirmDelete = false
-                            vm.delete(onBack)
-                        }) { Text(stringResource(R.string.delete)) }
-                    },
-                    dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
-                )
+                if (cookOpen) {
+                    CookDialog(a, onDismiss = { cookOpen = false }, onConfirm = { lines ->
+                        cookOpen = false
+                        vm.cook(lines, mealId)
+                    })
+                }
+                if (planOpen) {
+                    PlanDialog(onDismiss = { planOpen = false }, onSave = { day, slot ->
+                        planOpen = false
+                        vm.plan(day, slot)
+                    })
+                }
+                if (confirmDelete) {
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text(stringResource(R.string.recipe_delete_q)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmDelete = false
+                                vm.delete(onBack)
+                            }) { Text(stringResource(R.string.delete)) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
+                    )
+                }
             }
         }
     }
@@ -732,47 +891,48 @@ fun RecipeEditScreen(container: AppContainer, id: String?, snackbar: SnackbarHos
     val load by vm.state.collectAsStateWithLifecycle()
     val draft by vm.draft.collectAsStateWithLifecycle()
     CollectMessages(vm.messages, snackbar)
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(if (id == null) R.string.recipe_new else R.string.recipe_edit), onBack = onBack)
-        LoadBox(load, onRetry = { vm.refresh(spinner = true) }) { existing ->
-            var form by remember(existing, draft) {
-                mutableStateOf(draft?.toForm() ?: existing?.toForm() ?: RecipeForm())
-            }
-            var url by remember { mutableStateOf("") }
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (id == null) {
-                    SectionCard(stringResource(R.string.import_title)) {
-                        OutlinedTextField(
-                            value = url, onValueChange = { url = it }, singleLine = true,
-                            label = { Text("https://…") }, modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedButton(onClick = { vm.import(url) }, enabled = url.startsWith("http")) {
-                            Text(stringResource(R.string.import_go))
+    CollapsingScaffold(title = stringResource(if (id == null) R.string.recipe_new else R.string.recipe_edit), onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            LoadBox(    load, onRetry = { vm.refresh(spinner = true) }) { existing ->
+                var form by remember(existing, draft) {
+                    mutableStateOf(draft?.toForm() ?: existing?.toForm() ?: RecipeForm())
+                }
+                var url by remember { mutableStateOf("") }
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (id == null) {
+                        SectionCard(stringResource(R.string.import_title)) {
+                            OutlinedTextField(
+                                value = url, onValueChange = { url = it }, singleLine = true,
+                                label = { Text("https://…") }, modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedButton(onClick = { vm.import(url) }, enabled = url.startsWith("http")) {
+                                Text(stringResource(R.string.import_go))
+                            }
                         }
                     }
+                    OutlinedTextField(form.title, { form = form.copy(title = it) }, label = { Text(stringResource(R.string.f_title)) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(form.description, { form = form.copy(description = it) }, label = { Text(stringResource(R.string.f_description)) }, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(form.servings, { form = form.copy(servings = it) }, label = { Text(stringResource(R.string.f_servings)) }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(form.prep, { form = form.copy(prep = it) }, label = { Text(stringResource(R.string.f_prep)) }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(form.cook, { form = form.copy(cook = it) }, label = { Text(stringResource(R.string.f_cook)) }, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(
+                        form.ingredients, { form = form.copy(ingredients = it) },
+                        label = { Text(stringResource(R.string.f_ingredients)) }, minLines = 6, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        form.method, { form = form.copy(method = it) },
+                        label = { Text(stringResource(R.string.f_method)) }, minLines = 6, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(onClick = { vm.save(form, onSaved) }, enabled = form.title.isNotBlank()) {
+                        Text(stringResource(R.string.save))
+                    }
+                    Spacer(Modifier.height(24.dp))
                 }
-                OutlinedTextField(form.title, { form = form.copy(title = it) }, label = { Text(stringResource(R.string.f_title)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(form.description, { form = form.copy(description = it) }, label = { Text(stringResource(R.string.f_description)) }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(form.servings, { form = form.copy(servings = it) }, label = { Text(stringResource(R.string.f_servings)) }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(form.prep, { form = form.copy(prep = it) }, label = { Text(stringResource(R.string.f_prep)) }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(form.cook, { form = form.copy(cook = it) }, label = { Text(stringResource(R.string.f_cook)) }, modifier = Modifier.weight(1f))
-                }
-                OutlinedTextField(
-                    form.ingredients, { form = form.copy(ingredients = it) },
-                    label = { Text(stringResource(R.string.f_ingredients)) }, minLines = 6, modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    form.method, { form = form.copy(method = it) },
-                    label = { Text(stringResource(R.string.f_method)) }, minLines = 6, modifier = Modifier.fillMaxWidth(),
-                )
-                Button(onClick = { vm.save(form, onSaved) }, enabled = form.title.isNotBlank()) {
-                    Text(stringResource(R.string.save))
-                }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }

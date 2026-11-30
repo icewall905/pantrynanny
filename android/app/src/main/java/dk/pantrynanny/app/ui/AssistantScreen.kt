@@ -1,24 +1,28 @@
 package dk.pantrynanny.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +48,9 @@ import dk.pantrynanny.app.data.remote.ChatReplyDto
 import dk.pantrynanny.app.data.remote.MealDto
 import dk.pantrynanny.app.data.remote.ProposalDto
 import dk.pantrynanny.app.data.remote.ShoppingItemDto
+import dk.pantrynanny.app.ui.design.CollapsingScaffold
+import dk.pantrynanny.app.ui.design.EmptyState
+import dk.pantrynanny.app.ui.design.PillTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -149,54 +156,87 @@ fun AssistantScreen(container: AppContainer, snackbar: SnackbarHostState, onBack
         val n = ui.entries.size + (if (ui.busy) 1 else 0)
         if (n > 0) list.animateScrollToItem(n - 1)
     }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.nav_assistant), onBack = onBack, subtitle = stringResource(R.string.assistant_hint))
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ui.entries.isEmpty()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(R.string.ask_1, R.string.ask_2, R.string.ask_3).forEach { res ->
-                            val q = stringResource(res)
-                            AssistChip(onClick = { vm.send(q) }, label = { Text(q) })
+    CollapsingScaffold(title = stringResource(R.string.nav_assistant), subtitle = stringResource(R.string.assistant_hint), onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                Modifier.weight(1f),
+                state = list,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (ui.entries.isEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            EmptyState(emoji = "🤖", title = stringResource(R.string.nav_assistant), body = stringResource(R.string.assistant_hint))
+                            listOf(R.string.ask_1, R.string.ask_2, R.string.ask_3).forEach { res ->
+                                val q = stringResource(res)
+                                AssistChip(onClick = { vm.send(q) }, label = { Text(q) })
+                            }
                         }
                     }
                 }
-            }
-            items(ui.entries.withIndex().toList(), key = { it.index }) { (_, e) ->
-                SectionCard(if (e.role == "user") stringResource(R.string.you) else stringResource(R.string.nav_assistant)) {
-                    Text(e.text.replace("**", ""))
-                    e.proposals.forEach { p ->
-                        val done = p.id in ui.done
-                        OutlinedButton(onClick = { vm.runProposal(p) }, enabled = !done, modifier = Modifier.fillMaxWidth()) {
-                            Text((if (done) "✓ " else "") + proposalLabel(p.kind) + ": " + p.label)
+                items(ui.entries.withIndex().toList(), key = { it.index }) { (_, e) ->
+                    ChatBubble(e, ui.done, onRun = vm::runProposal)
+                }
+                if (ui.busy) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircularProgressIndicator(Modifier.padding(4.dp).size(20.dp), strokeWidth = 2.dp)
+                            Text(stringResource(R.string.thinking), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-            }
-            if (ui.busy) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(Modifier.padding(4.dp))
-                        Text(stringResource(R.string.thinking))
-                    }
+                ui.error?.let { err ->
+                    item { Text(stringResource(R.string.edit_failed, err), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
                 }
             }
-            ui.error?.let { err ->
-                item { Text(stringResource(R.string.edit_failed, err), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PillTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = stringResource(R.string.ask_hint),
+                    singleLine = false,
+                    showClear = false,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledIconButton(
+                    onClick = {
+                        vm.send(text)
+                        text = ""
+                    },
+                    enabled = !ui.busy && text.isNotBlank(),
+                    modifier = Modifier.padding(start = 8.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text(stringResource(R.string.ask_hint)) },
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = {
-                vm.send(text)
-                text = ""
-            }, enabled = !ui.busy) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
+    }
+}
+
+/** User messages right-aligned on primaryContainer; replies left on surfaceContainerLow with their action buttons. */
+@Composable
+private fun ChatBubble(e: ChatEntry, done: Set<String>, onRun: (ProposalDto) -> Unit) {
+    val mine = e.role == "user"
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        Surface(
+            shape = RoundedCornerShape(
+                topStart = PantryRadius.card, topEnd = PantryRadius.card,
+                bottomStart = if (mine) PantryRadius.card else PantryRadius.pill,
+                bottomEnd = if (mine) PantryRadius.pill else PantryRadius.card,
+            ),
+            color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth(if (mine) 0.85f else 1f),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(e.text.replace("**", ""))
+                e.proposals.forEach { p ->
+                    val isDone = p.id in done
+                    OutlinedButton(onClick = { onRun(p) }, enabled = !isDone, modifier = Modifier.fillMaxWidth()) {
+                        Text((if (isDone) "✓ " else "") + proposalLabel(p.kind) + ": " + p.label)
+                    }
+                }
             }
         }
     }

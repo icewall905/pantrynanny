@@ -255,4 +255,32 @@ class ApiClient(
             return builder.build()
         }
     }
+
+    /** GET with If-None-Match [etag]: 304 -> [Conditional.NotModified], 2xx -> raw body + its ETag. */
+    suspend fun getConditional(path: String, query: Map<String, String>, etag: String?): ApiResult<Conditional> =
+        withContext(Dispatchers.IO) {
+            try {
+                val url = buildUrl(settings.current().serverUrl, path, query)
+                    ?: return@withContext ApiResult.NetworkError(IOException("Invalid server URL"))
+                val builder = Request.Builder().url(url).header("Accept", "application/json").get()
+                if (etag != null) builder.header("If-None-Match", etag)
+                client.newCall(builder.build()).execute().use { r ->
+                    when {
+                        r.code == 304 -> ApiResult.Ok(Conditional.NotModified)
+                        r.isSuccessful -> ApiResult.Ok(Conditional.Fresh(r.body.string(), r.header("ETag")))
+                        else -> r.body.string().let { ApiResult.HttpError(r.code, errorMessage(it), it) }
+                    }
+                }
+            } catch (e: IOException) {
+                ApiResult.NetworkError(e)
+            } catch (e: IllegalArgumentException) {
+                ApiResult.NetworkError(e)
+            }
+        }
+}
+
+/** Result of [ApiClient.getConditional]. */
+sealed interface Conditional {
+    data object NotModified : Conditional
+    data class Fresh(val body: String, val etag: String?) : Conditional
 }

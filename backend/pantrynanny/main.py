@@ -5,6 +5,8 @@ Production: ``uvicorn pantrynanny.main:create_app --factory --host 127.0.0.1 --p
 ``pantrynanny.main:app`` is also provided for convenience.
 """
 
+import asyncio
+import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -39,6 +41,7 @@ from .routers import (
     locations,
     meal_plan,
     media,
+    offers,
     products,
     recipes,
     settings,
@@ -47,6 +50,7 @@ from .routers import (
     sync,
     users,
 )
+from .services import offers as offers_svc
 
 log = get_logger("pantrynanny.access")
 
@@ -162,8 +166,17 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("startup", version=__version__)
-        yield
-        await engine.dispose()
+        refresher = None
+        if offers_svc.lifehub_url(cfg):
+            refresher = asyncio.create_task(offers_svc.refresh_loop(app.state.sessionmaker, cfg))
+        try:
+            yield
+        finally:
+            if refresher is not None:
+                refresher.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await refresher
+            await engine.dispose()
 
     app = FastAPI(
         title="PantryNanny API",
@@ -203,6 +216,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         recipes,
         meal_plan,
         ha,
+        offers,
     ):
         app.include_router(module.router, prefix="/api")
 

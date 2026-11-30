@@ -5,7 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
 from ..schemas.inventory import InventoryItemOut
-from ..schemas.shopping import ShoppingCreate, ShoppingItemOut, ShoppingPatch
+from ..schemas.shopping import (
+    FromOffer,
+    FromOfferOut,
+    ShoppingCreate,
+    ShoppingItemOut,
+    ShoppingPatch,
+)
 from ..security import Principal, get_principal
 from ..services import shopping as svc
 from ._common import if_match_optional, item_out
@@ -45,6 +51,29 @@ async def clear_all(
     removed = await svc.clear_all(session, principal.household_id)
     await session.commit()
     return {"removed": removed}
+
+
+@router.post("/shopping/from-offer", response_model=FromOfferOut)
+async def from_offer(
+    body: FromOffer,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+):
+    """Add a store offer to the list unless it (or the same product at that store) is on it."""
+    item, created = await svc.add_from_offer(session, principal.household_id, body.offer_id)
+    await session.commit()
+    return {"status": "added" if created else "exists", "item": item}
+
+
+@router.post("/shopping/remove-offer", status_code=204)
+async def remove_offer(
+    body: FromOffer,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+):
+    await svc.remove_offer(session, principal.household_id, body.offer_id)
+    await session.commit()
+    return Response(status_code=204)
 
 
 @router.post("/shopping", response_model=ShoppingItemOut, status_code=201)

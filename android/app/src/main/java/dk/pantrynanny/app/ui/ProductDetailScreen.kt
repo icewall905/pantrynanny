@@ -18,14 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +67,8 @@ import dk.pantrynanny.app.data.local.LocationEntity
 import dk.pantrynanny.app.data.local.ProductWithQty
 import dk.pantrynanny.app.domain.QuantityMath
 import dk.pantrynanny.app.domain.ScanMode
+import dk.pantrynanny.app.ui.design.CollapsingScaffold
+import dk.pantrynanny.app.ui.design.EmptyState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -301,122 +302,141 @@ fun ProductDetailScreen(
     var dialog by remember { mutableStateOf<String?>(null) }
     var expiryBatch by remember { mutableStateOf<BatchEntity?>(null) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-        }
-        if (item == null) {
-            Text(stringResource(R.string.product_not_found))
-            return@Column
-        }
-        val p = item.product
+    CollapsingScaffold(title = item?.product?.name.orEmpty(), onBack = onBack) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (item == null) {
+                EmptyState(emoji = "🔍", title = stringResource(R.string.product_not_found))
+                return@Column
+            }
+            val p = item.product
 
-        if (!editing) {
-            PhotoSection(p.imageUrl, p.name, uploading, onPhoto = vm::uploadPhoto)
-            Spacer(Modifier.height(8.dp))
-            Text(p.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            p.brand?.takeIf { it.isNotBlank() }?.let { Text(it) }
-            if (p.status != "known") {
-                Text(stringResource(R.string.status_unknown_badge), color = WarnColor, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                OutlinedButton(onClick = { vm.adjust(ScanMode.REMOVE) }, modifier = Modifier.size(64.dp)) {
-                    Text("−", fontSize = 28.sp)
-                }
-                Text(
-                    stringResource(R.string.quantity_with_unit, QuantityMath.format(maxOf(item.displayQuantity, 0.0)), unitLabel(p.stockUnit)),
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                OutlinedButton(onClick = { vm.adjust(ScanMode.ADD) }, modifier = Modifier.size(64.dp)) {
-                    Text("+", fontSize = 28.sp)
-                }
-            }
-            if (QuantityMath.isLowStock(item.displayQuantity, p.minStock)) {
-                Text(stringResource(R.string.low_stock), color = WarnColor)
-            }
-            p.minStock?.let { Text(stringResource(R.string.min_stock_value, QuantityMath.format(it))) }
-
-            Spacer(Modifier.height(12.dp))
-            val detailLoad = details
-            ProductActions(
-                favorite = (detailLoad as? Load.Ok)?.value?.product?.favorite,
-                onTakeOut = { dialog = "take" },
-                onCount = { dialog = "count" },
-                onMove = { dialog = "move" },
-                onShopping = vm::addToShopping,
-                onFavorite = vm::toggleFavorite,
-            )
-            Spacer(Modifier.height(12.dp))
-            BatchList(ui.batches, ui.locations, onEditExpiry = { expiryBatch = it })
-            Spacer(Modifier.height(12.dp))
-            when (detailLoad) {
-                is Load.Ok -> ProductDetailsCard(detailLoad.value, runOut)
-                is Load.Failed -> SectionCard(stringResource(R.string.details)) {
-                    Text(stringResource(R.string.details_offline), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = vm::loadDetails) { Text(stringResource(R.string.retry)) }
-                }
-                Load.Loading -> Unit
-            }
-            Spacer(Modifier.height(12.dp))
-            if (ui.barcodes.isNotEmpty()) {
-                Text(stringResource(R.string.barcodes), fontWeight = FontWeight.Bold)
-                ui.barcodes.forEach { Text(it.raw.ifEmpty { it.code }) }
-                Spacer(Modifier.height(12.dp))
-            }
-            Button(onClick = { editing = true }) { Text(stringResource(R.string.edit)) }
-            Spacer(Modifier.height(24.dp))
-
-            when (dialog) {
-                "take" -> QuantityDialog(
-                    title = stringResource(R.string.action_take_out),
-                    initial = "1",
-                    confirm = stringResource(R.string.action_take_out),
-                    onDismiss = { dialog = null },
-                    onConfirm = { q ->
-                        dialog = null
-                        if (q > 0) vm.takeOut(q)
-                    },
-                )
-                "count" -> QuantityDialog(
-                    title = stringResource(R.string.action_count),
-                    initial = QuantityMath.format(maxOf(item.displayQuantity, 0.0)),
-                    confirm = stringResource(R.string.save),
-                    onDismiss = { dialog = null },
-                    onConfirm = { q ->
-                        dialog = null
-                        vm.setCount(q)
-                    },
-                )
-                "move" -> LocationDialog(ui.locations, onDismiss = { dialog = null }, onPick = { l ->
-                    dialog = null
-                    vm.moveAll(l.id)
-                })
-            }
-            expiryBatch?.let { b ->
-                ExpiryDialog(b.expiresAt, onDismiss = { expiryBatch = null }, onSave = { d ->
-                    expiryBatch = null
-                    vm.setExpiry(b.id, d)
-                })
-            }
-        } else {
-            if (p.status == "unknown") {
-                Text(stringResource(R.string.register_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                ui.barcodes.firstOrNull()?.let { Text(stringResource(R.string.register_barcode, it.raw.ifEmpty { it.code })) }
+            if (!editing) {
+                PhotoSection(p.imageUrl, p.name, uploading, onPhoto = vm::uploadPhoto)
                 Spacer(Modifier.height(8.dp))
+                p.brand?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val low = QuantityMath.isLowStock(item.displayQuantity, p.minStock)
+                if (p.status != "known" || low) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (p.status != "known") Pill(stringResource(R.string.status_unknown_badge), WarnColor)
+                        if (low) Pill(stringResource(R.string.low_stock), WarnColor)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                SectionCard {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        FilledTonalIconButton(onClick = { vm.adjust(ScanMode.REMOVE) }, modifier = Modifier.size(56.dp)) {
+                            Text("−", fontSize = 28.sp)
+                        }
+                        Text(
+                            stringResource(R.string.quantity_with_unit, QuantityMath.format(maxOf(item.displayQuantity, 0.0)), unitLabel(p.stockUnit)),
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        FilledTonalIconButton(onClick = { vm.adjust(ScanMode.ADD) }, modifier = Modifier.size(56.dp)) {
+                            Text("+", fontSize = 28.sp)
+                        }
+                    }
+                    p.minStock?.let {
+                        Text(
+                            stringResource(R.string.min_stock_value, QuantityMath.format(it)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                val detailLoad = details
+                ProductActions(
+                    favorite = (detailLoad as? Load.Ok)?.value?.product?.favorite,
+                    onTakeOut = { dialog = "take" },
+                    onCount = { dialog = "count" },
+                    onMove = { dialog = "move" },
+                    onShopping = vm::addToShopping,
+                    onFavorite = vm::toggleFavorite,
+                )
+                Spacer(Modifier.height(12.dp))
+                BatchList(ui.batches, ui.locations, onEditExpiry = { expiryBatch = it })
+                Spacer(Modifier.height(12.dp))
+                when (detailLoad) {
+                    is Load.Ok -> ProductDetailsCard(detailLoad.value, runOut)
+                    is Load.Failed -> SectionCard(stringResource(R.string.details)) {
+                        Text(stringResource(R.string.details_offline), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = vm::loadDetails) { Text(stringResource(R.string.retry)) }
+                    }
+                    Load.Loading -> Unit
+                }
+                Spacer(Modifier.height(12.dp))
+                if (ui.barcodes.isNotEmpty()) {
+                    SectionCard(stringResource(R.string.barcodes)) {
+                        ui.barcodes.forEach {
+                            Text(it.raw.ifEmpty { it.code }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                Button(onClick = { editing = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.edit)) }
+                Spacer(Modifier.height(24.dp))
+
+                when (dialog) {
+                    "take" -> QuantityDialog(
+                        title = stringResource(R.string.action_take_out),
+                        initial = "1",
+                        confirm = stringResource(R.string.action_take_out),
+                        onDismiss = { dialog = null },
+                        onConfirm = { q ->
+                            dialog = null
+                            if (q > 0) vm.takeOut(q)
+                        },
+                    )
+                    "count" -> QuantityDialog(
+                        title = stringResource(R.string.action_count),
+                        initial = QuantityMath.format(maxOf(item.displayQuantity, 0.0)),
+                        confirm = stringResource(R.string.save),
+                        onDismiss = { dialog = null },
+                        onConfirm = { q ->
+                            dialog = null
+                            vm.setCount(q)
+                        },
+                    )
+                    "move" -> LocationDialog(ui.locations, onDismiss = { dialog = null }, onPick = { l ->
+                        dialog = null
+                        vm.moveAll(l.id)
+                    })
+                }
+                expiryBatch?.let { b ->
+                    ExpiryDialog(b.expiresAt, onDismiss = { expiryBatch = null }, onSave = { d ->
+                        expiryBatch = null
+                        vm.setExpiry(b.id, d)
+                    })
+                }
+            } else {
+                if (p.status == "unknown") {
+                    Text(stringResource(R.string.register_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    ui.barcodes.firstOrNull()?.let { Text(stringResource(R.string.register_barcode, it.raw.ifEmpty { it.code })) }
+                    Spacer(Modifier.height(8.dp))
+                }
+                PhotoSection(p.imageUrl, p.name, uploading, onPhoto = vm::uploadPhoto)
+                Spacer(Modifier.height(8.dp))
+                EditForm(
+                    key = p.id + ":" + p.version,
+                    item = item,
+                    ui = ui,
+                    onCancel = { if (register) onBack() else editing = false },
+                    onSave = { name, brand, cat, min, loc ->
+                        vm.save(name, brand, cat, min, loc) { if (register) onBack() else editing = false }
+                    },
+                )
             }
-            PhotoSection(p.imageUrl, p.name, uploading, onPhoto = vm::uploadPhoto)
-            Spacer(Modifier.height(8.dp))
-            EditForm(
-                key = p.id + ":" + p.version,
-                item = item,
-                ui = ui,
-                onCancel = { if (register) onBack() else editing = false },
-                onSave = { name, brand, cat, min, loc ->
-                    vm.save(name, brand, cat, min, loc) { if (register) onBack() else editing = false }
-                },
-            )
         }
     }
 }
@@ -450,7 +470,7 @@ private fun PhotoSection(imageUrl: String?, name: String, uploading: Boolean, on
     }
 
     if (imageUrl != null) {
-        ProductImage(imageUrl, name, Modifier.fillMaxWidth().height(200.dp))
+        ProductImage(imageUrl, name, Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(PantryRadius.card)))
         Spacer(Modifier.height(8.dp))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

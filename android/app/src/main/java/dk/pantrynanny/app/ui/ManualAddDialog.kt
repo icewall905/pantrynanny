@@ -14,12 +14,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import dk.pantrynanny.app.ui.design.PillTextField
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -119,26 +122,28 @@ fun ManualAddDialog(container: AppContainer, onDismiss: () -> Unit, onDone: (Str
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val p = picked
                 if (p == null) {
-                    OutlinedTextField(
+                    PillTextField(
                         value = query,
                         onValueChange = { query = it },
-                        label = { Text(stringResource(R.string.manual_name)) },
-                        singleLine = true,
+                        placeholder = stringResource(R.string.manual_name),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (query.isNotBlank()) {
                         LazyColumn(Modifier.heightIn(max = 240.dp)) {
                             items(matches.take(20), key = { it.product.id }) { m ->
-                                Text(
-                                    m.product.name,
-                                    modifier = Modifier
+                                Row(
+                                    Modifier
                                         .fillMaxWidth()
+                                        .clip(RoundedCornerShape(PantryRadius.icon))
                                         .clickable {
                                             picked = Picked(m.product.id, m.product.name, m.product.defaultLocationId)
                                         }
-                                        .padding(vertical = 10.dp),
-                                )
-                                HorizontalDivider()
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ProductImage(m.product.imageUrl, null, Modifier.size(36.dp).clip(RoundedCornerShape(PantryRadius.icon)))
+                                    Text(m.product.name, modifier = Modifier.padding(start = 12.dp))
+                                }
                             }
                             item {
                                 TextButton(onClick = ::create, enabled = !busy) {

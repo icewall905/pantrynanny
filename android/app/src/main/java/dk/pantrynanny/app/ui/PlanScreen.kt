@@ -128,6 +128,7 @@ fun PlanScreen(
     snackbar: SnackbarHostState,
     onRecipes: () -> Unit,
     onOpenRecipe: (MealDto) -> Unit,
+    onCombine: (day: LocalDate, slot: String) -> Unit = { _, _ -> },
 ) {
     val vm: PlanViewModel = viewModel(factory = viewModelFactory { initializer { PlanViewModel(container) } })
     val load by vm.state.collectAsStateWithLifecycle()
@@ -166,12 +167,18 @@ fun PlanScreen(
                         if (list.isEmpty()) Text(stringResource(R.string.plan_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         // only meals of the day with something planned take up room
                         SLOTS.filter { sl -> list.any { it.slot == sl } }.forEach { sl ->
-                            Text(
-                                slotLabel(sl).uppercase(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    slotLabel(sl).uppercase(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                // several recipes in one meal: one coordinated cooking plan (AI)
+                                if (list.count { it.slot == sl && it.recipeId != null } >= 2) {
+                                    TextButton(onClick = { onCombine(d, sl) }) { Text(stringResource(R.string.combine_button)) }
+                                }
+                            }
                             list.filter { it.slot == sl }.forEach { m ->
                                 MealRow(
                                     m,

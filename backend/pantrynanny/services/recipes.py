@@ -35,7 +35,7 @@ from ..schemas.recipes import (
     RecipeOut,
 )
 from .households import get_household_settings
-from .inventory import batches_for, build_view
+from .inventory import batches_for
 from .shopping import add_need, shopping_amount
 
 ZERO = Decimal(0)
@@ -139,7 +139,13 @@ async def list_recipes(
     categories: list[str] | None = None,
 ) -> list[Recipe]:
     """Ordered by title, then id (stable for machine clients)."""
-    stmt = select(Recipe).where(Recipe.household_id == household_id, Recipe.deleted_at.is_(None))
+    stmt = _search(select(Recipe), household_id, q)
+    recipes = list((await session.execute(stmt.order_by(Recipe.title, Recipe.id))).scalars().all())
+    return filter_labels(recipes, tags, categories)
+
+
+def _search(stmt, household_id: uuid.UUID, q: str | None):
+    stmt = stmt.where(Recipe.household_id == household_id, Recipe.deleted_at.is_(None))
     if q:
         like = f"%{q.strip().lower()}%"
         stmt = stmt.where(
@@ -149,7 +155,16 @@ async def list_recipes(
                 func.lower(func.array_to_string(Recipe.categories, " ")).like(like),
             )
         )
-    recipes = list((await session.execute(stmt.order_by(Recipe.title, Recipe.id))).scalars().all())
+    return stmt
+
+
+async def search_ids(session: AsyncSession, household_id: uuid.UUID, q: str) -> set[uuid.UUID]:
+    """Ids of the recipes `list_recipes(q=...)` would return (no ingredients loaded)."""
+    return set((await session.execute(_search(select(Recipe.id), household_id, q))).scalars())
+
+
+def filter_labels(recipes: list, tags: list[str] | None, categories: list[str] | None) -> list:
+    """Works on anything with `tags` and `categories` (recipes or cached snapshots)."""
     if tags:  # every tag must be there (case-insensitive)
         want = {t.strip().lower() for t in tags if t.strip()}
         recipes = [r for r in recipes if want <= {t.lower() for t in r.tags or []}]
@@ -258,19 +273,23 @@ async def delete_recipe(session: AsyncSession, household_id: uuid.UUID, rid: uui
 
 async def pantry(session: AsyncSession, household_id: uuid.UUID) -> Pantry:
     """The household's products with stock, plus its staples list."""
-    products = list(
-        (
-            await session.execute(
-                select(Product).where(
-                    Product.household_id == household_id,
-                    Product.deleted_at.is_(None),
-                    Product.status != "unknown",
-                )
+    # plain columns: loading Product entities would also load every barcode and alias
+    products = (
+        await session.execute(
+            select(
+                Product.id,
+                Product.name,
+                Product.stock_unit,
+                Product.package_size,
+                Product.package_unit,
+                Product.image_path,
+            ).where(
+                Product.household_id == household_id,
+                Product.deleted_at.is_(None),
+                Product.status != "unknown",
             )
         )
-        .scalars()
-        .all()
-    )
+    ).all()
     aliases: dict[uuid.UUID, list[str]] = {}
     for pid, alias in (
         await session.execute(
@@ -283,17 +302,19 @@ async def pantry(session: AsyncSession, household_id: uuid.UUID) -> Pantry:
     batches = await batches_for(session, household_id, [p.id for p in products])
     out = []
     for p in products:
-        v = build_view(p, batches[p.id])
+        lots = batches[p.id]
+        total = sum((b.quantity for b in lots), ZERO)
+        expiries = [b.expires_at for b in lots if b.expires_at and b.quantity > 0]
         out.append(
             ProductCandidate(
                 id=p.id,
                 name=p.name,
                 aliases=aliases.get(p.id, []),
-                total=max(v.total, ZERO),
+                total=max(total, ZERO),
                 stock_unit=p.stock_unit,
                 package_size=p.package_size,
                 package_unit=p.package_unit,
-                next_expiry=v.next_expiry,
+                next_expiry=min(expiries) if expiries else None,
                 image_url=f"/api/media/{p.image_path}" if p.image_path else None,
             )
         )
@@ -321,6 +342,16 @@ def _matched(p: ProductCandidate) -> MatchedProduct:
     )
 
 
+def _memo(products: list[ProductCandidate]) -> dict:
+    """Per-pantry lookups shared by every recipe checked against it in one request."""
+    memo = getattr(products, "_availability_memo", None)
+    if memo is None:
+        memo = {"by_id": {p.id: p for p in products}, "compares": {}}
+        if isinstance(products, Pantry):
+            products._availability_memo = memo  # type: ignore[attr-defined]
+    return memo
+
+
 def availability(
     r: Recipe,
     products: list[ProductCandidate],
@@ -331,7 +362,9 @@ def availability(
 ) -> Availability:
     servings = servings or r.servings
     factor = Decimal(servings) / Decimal(r.servings or 1)
-    by_id = {p.id: p for p in products}
+    memo = _memo(products)
+    by_id = memo["by_id"]
+    compares = memo["compares"]
     soon = (today or date.today()) + timedelta(days=soon_days)
     items: list[IngredientAvailability] = []
     have = missing = required = swaps = 0
@@ -341,7 +374,9 @@ def availability(
         linked = ing.product_id is not None and ing.product_id in by_id
         p = by_id[ing.product_id] if linked else best_match(ing.name, products)
         qty = ing.quantity * factor if ing.quantity is not None else None
-        if p and not counts_compare(ing.name, ing.unit, p):
+        if p and (key := (ing.name, ing.unit, p.id)) not in compares:
+            compares[key] = counts_compare(ing.name, ing.unit, p)
+        if p and not compares[key]:
             qty = None  # "3 cloves" of the household's garlic bulbs: only check it is there
         need = needed_in_stock_units(qty, ing.unit, p) if p else None
         enough: bool | None = None

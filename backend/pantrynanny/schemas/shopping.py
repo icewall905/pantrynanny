@@ -1,9 +1,13 @@
 from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from .common import MAX_OP_QTY, ORM, Qty, Unit
+
+Price = Annotated[Qty, Field(ge=0, lt=Decimal("100000000"), decimal_places=2)]
 
 
 class ShoppingItemOut(ORM):
@@ -16,6 +20,10 @@ class ShoppingItemOut(ORM):
     category_id: UUID | None
     note: str | None
     store: str | None = None
+    icon: str | None = None
+    price: Qty | None = None
+    offer_id: UUID | None = None
+    offer_valid_until: datetime | None = None
     checked: bool
     checked_at: datetime | None
     source: str
@@ -31,6 +39,8 @@ class ShoppingCreate(BaseModel):
     category_id: UUID | None = None
     note: str | None = Field(default=None, max_length=500)
     store: str | None = Field(default=None, max_length=60)
+    icon: str | None = Field(default=None, max_length=32)
+    price: Price | None = None
 
 
 class ShoppingPatch(BaseModel):
@@ -40,4 +50,18 @@ class ShoppingPatch(BaseModel):
     category_id: UUID | None = None
     note: str | None = Field(default=None, max_length=500)
     store: str | None = Field(default=None, max_length=60)
+    icon: str | None = Field(default=None, max_length=32)
+    price: Price | None = None
+    # null unlinks the item from its offer (it keeps name, store and price); an offer id links it
+    # (store and price come from the offer unless also sent).
+    offer_id: UUID | None = None
     checked: bool | None = None
+
+
+class FromOffer(BaseModel):
+    offer_id: UUID
+
+
+class FromOfferOut(BaseModel):
+    status: Literal["added", "exists"]
+    item: ShoppingItemOut

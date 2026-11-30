@@ -389,3 +389,29 @@ place → **its category's place** → the household default.
 validated and resolved to a real product or recipe (quantity capped at stock, date between today and 60 days ahead,
 at most 5). It is returned in `ChatOut.proposals`. The server never executes a proposal. The client runs it through
 the normal endpoint when the user taps it.
+
+## 9. Offers and shopping-list additions (November 2026)
+
+Setup and data ownership: [offers.md](offers.md). Offer JSON is snake_case and mirrors LifeHub so its clients
+can share code: `id` (PantryNanny uuid), `offer_id` (source id), `store_name`, `product_name`, `description`,
+`price`, `quantity`, `validity_start`, `validity_end`, `created_at`, `image_url` / `logo_url` (proxied, see
+below), `price_per_kg` / `_l` / `_can` / `_item`, `ai_aisle`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /offers/browse` | `{offers, freshness: {store: iso}, fetchedAt}` — current and upcoming offers. Empty when no source is set up. |
+| `GET /offers/image?url=` | No login. Proxies an offer picture from a host the stored offers use; raster types only, ≤ 8 MB, no redirects, `Cache-Control: public, max-age=86400`. 404 otherwise. |
+| `GET /offers/actions` · `POST /offers/actions {product_name, store_name, action}` · `DELETE /offers/actions/{id}` | Household favourites (`favorite`) and hidden products (`blacklist`). POST is idempotent (201 new, 200 existing). |
+| `GET /offers/deals?days=30` · `GET /offers/monitors` · `PUT /offers/monitors/{id} {enabled}` | Proxied to LifeHub's price monitors. `503 offers_unconfigured` without a source, `502 offers_unreachable` when LifeHub fails. |
+| `POST /offers/refresh` | Admin: refresh now → `{count, fetchedAt}`. |
+| `POST /shopping/from-offer {offer_id}` | → `{status: "added"\|"exists", item}`. Name, store, price and end date come from the offer; an open item with the same offer, or the same name and store, counts as existing. |
+| `POST /shopping/remove-offer {offer_id}` | Removes open items linked to that offer. 204. |
+| `POST /meal-plan/combine {day, slot, refresh?, locale?}` | AI (feature `recipes`): turns the ≥ 2 recipes planned in one meal into one coordinated plan → `{title, total_minutes, ingredients[{name, amount, unit, dish}], timeline[{at_min, duration_min, step, dish}], tips[], cached, model}`. Cached per meal until its recipes, servings or locale change; `refresh: true` regenerates. `400 not_enough_recipes`, `503 ai_unavailable`, `502 ai_bad_response`. |
+
+Shopping items gain `icon`, `price`, `offer_id` and `offer_valid_until`. `PATCH /shopping/{id}` accepts `offer_id`:
+a uuid links the item to that offer in place (store and price filled from it unless sent too, 404 for an unknown
+offer); `null` clears the link.
+
+`GET /recipes` and `GET /recipes/suggest` are cached per household on the server and send an `ETag`; a matching
+`If-None-Match` gets `304`. Any change to recipes, products, aliases, stock, substitutes or household settings
+invalidates the cache.

@@ -28,18 +28,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import dk.pantrynanny.app.ui.design.pantryImageLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class PantryApp : Application() {
+class PantryApp : Application(), SingletonImageLoader.Factory {
     /** Lazy + thread-safe: WorkManager workers may touch it before/while onCreate runs. */
     val container: AppContainer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AppContainer(this) }
+
+    /** Server URL for Coil's server-relative image URLs; kept current from settings. */
+    @Volatile private var imageServerUrl: String = ""
 
     override fun onCreate() {
         super.onCreate()
         container.start()
+        container.appScope.launch {
+            container.settings.flow.map { it.serverUrl }.distinctUntilChanged().collect { imageServerUrl = it }
+        }
     }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader = pantryImageLoader(context) { imageServerUrl }
 }
 
 /** Manual dependency injection: one instance of everything, created in [PantryApp]. */
@@ -55,6 +69,8 @@ class AppContainer(val app: Application) {
     val images = ImageRepository(api)
     val cache = CacheWriter(db)
     val shoppingRepository = ShoppingRepository(api, java.io.File(app.filesDir, "shopping.json"))
+    val offersRepository = dk.pantrynanny.app.data.OffersRepository(api, app.filesDir, appScope)
+    val recipeSuggestCache = dk.pantrynanny.app.data.RecipeSuggestCache(java.io.File(app.filesDir, "recipe_suggest"))
     val syncRepository = SyncRepository(db, api, settings, tokens, cache, shoppingRepository)
     val scanRepository = ScanRepository(db)
     val barcodeLookup = BarcodeLookup(api, cache, scanRepository)
@@ -132,7 +148,11 @@ class AppContainer(val app: Application) {
             settings.setCursor(null)
             settings.setCacheOwner(null)
             shoppingRepository.clear()
-            withContext(Dispatchers.IO) { db.clearAllTables() }
+            offersRepository.reset()
+            withContext(Dispatchers.IO) {
+                recipeSuggestCache.clear()
+                db.clearAllTables()
+            }
         }
     }
 

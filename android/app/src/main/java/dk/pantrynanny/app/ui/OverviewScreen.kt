@@ -14,7 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,6 +32,8 @@ import dk.pantrynanny.app.data.remote.DashboardDto
 import dk.pantrynanny.app.data.remote.InventoryItemDto
 import dk.pantrynanny.app.data.remote.RunOutDto
 import dk.pantrynanny.app.domain.QuantityMath
+import dk.pantrynanny.app.ui.design.CircleEmoji
+import dk.pantrynanny.app.ui.design.CollapsingScaffold
 import kotlinx.serialization.builtins.ListSerializer
 
 data class OverviewData(val dashboard: DashboardDto, val runOut: List<RunOutDto>)
@@ -64,47 +68,52 @@ fun OverviewScreen(
     val load by vm.state.collectAsStateWithLifecycle()
     CollectMessages(vm.messages, snackbar)
     LaunchedEffect(Unit) { vm.refresh() }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.nav_overview), onBack = onBack)
-        LoadBox(load, onRetry = { vm.refresh(spinner = true) }) { data ->
-            val d = data.dashboard
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatTile(d.totals.productsInStock.toString(), stringResource(R.string.stat_in_stock), Modifier.weight(1f))
-                    StatTile((d.expired.size + d.expiringSoon.size).toString(), stringResource(R.string.stat_expiring), Modifier.weight(1f))
-                    StatTile(d.shoppingOpenCount.toString(), stringResource(R.string.stat_shopping), Modifier.weight(1f), onClick = onOpenShopping)
-                }
-                if (d.unknownCount > 0) {
-                    SectionCard(onClick = onOpenUnknown) {
-                        Text(stringResource(R.string.unknown_nudge, d.unknownCount.toString()), color = WarnColor, fontWeight = FontWeight.SemiBold)
+    CollapsingScaffold(title = stringResource(R.string.nav_overview), onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            LoadBox(load, onRetry = { vm.refresh(spinner = true) }) { data ->
+                val d = data.dashboard
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StatTile("📦", d.totals.productsInStock.toString(), stringResource(R.string.stat_in_stock), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                        StatTile("⏰", (d.expired.size + d.expiringSoon.size).toString(), stringResource(R.string.stat_expiring), WarnColor, Modifier.weight(1f))
+                        StatTile("🛒", d.shoppingOpenCount.toString(), stringResource(R.string.stat_shopping), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f), onClick = onOpenShopping)
                     }
-                }
-                ItemSection(stringResource(R.string.use_first), d.expired + d.expiringSoon, onOpenProduct, expiry = true)
-                if (data.runOut.isNotEmpty()) {
-                    SectionCard(stringResource(R.string.runs_out_soon)) {
-                        data.runOut.take(6).forEach { r ->
-                            ListRow(
-                                title = r.name,
-                                subtitle = stringResource(R.string.in_stock_qty, QuantityMath.format(r.totalQuantity)),
-                                imageUrl = r.imageUrl,
-                                showImage = true,
-                                onClick = { onOpenProduct(r.productId) },
-                            ) { Pill(stringResource(R.string.days_approx, Math.round(r.daysLeft).coerceAtLeast(1L).toString()), WarnColor) }
+                    if (d.unknownCount > 0) {
+                        SectionCard(onClick = onOpenUnknown) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                CircleEmoji("🏷️", WarnColor, size = 40.dp)
+                                Text(stringResource(R.string.unknown_nudge, d.unknownCount.toString()), color = WarnColor, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
+                    ItemSection(stringResource(R.string.use_first), d.expired + d.expiringSoon, onOpenProduct, expiry = true)
+                    if (data.runOut.isNotEmpty()) {
+                        SectionCard(stringResource(R.string.runs_out_soon)) {
+                            data.runOut.take(6).forEach { r ->
+                                ListRow(
+                                    title = r.name,
+                                    subtitle = stringResource(R.string.in_stock_qty, QuantityMath.format(r.totalQuantity)),
+                                    imageUrl = r.imageUrl,
+                                    showImage = true,
+                                    onClick = { onOpenProduct(r.productId) },
+                                ) { Pill(stringResource(R.string.days_approx, Math.round(r.daysLeft).coerceAtLeast(1L).toString()), WarnColor) }
+                            }
+                        }
+                    }
+                    ItemSection(stringResource(R.string.low_stock), d.lowStock, onOpenProduct, expiry = false)
                 }
-                ItemSection(stringResource(R.string.low_stock), d.lowStock, onOpenProduct, expiry = false)
             }
         }
     }
 }
 
 @Composable
-private fun StatTile(value: String, label: String, modifier: Modifier, onClick: (() -> Unit)? = null) {
+private fun StatTile(emoji: String, value: String, label: String, tint: Color, modifier: Modifier, onClick: (() -> Unit)? = null) {
     SectionCard(modifier = modifier, onClick = onClick) {
+        CircleEmoji(emoji, tint, size = 36.dp)
         Text(value, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

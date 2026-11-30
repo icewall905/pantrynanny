@@ -99,6 +99,8 @@ async def add_item(
         category_id=body.category_id or (product.category_id if product else None),
         note=body.note,
         store=(body.store or "").strip() or None,
+        icon=(body.icon or "").strip() or None,
+        price=body.price,
         source="manual",
     )
     try:
@@ -137,16 +139,33 @@ async def patch_item(
         raise AppError(422, "validation_error", "name cannot be null")
     if "category_id" in sent:
         await _assert_refs(session, household_id, body.category_id, None)
+    offer = None
+    if "offer_id" in sent and body.offer_id is not None:
+        from .offers import get_offer
+
+        offer = await get_offer(session, body.offer_id)
     product_id, my_quantity = item.product_id, item.quantity
     try:
         # Mutate inside the savepoint: begin_nested() flushes pending state first, so a
         # constraint violation caused by these changes must be raised within the block.
         async with session.begin_nested():
-            for field in ("name", "quantity", "unit", "category_id", "note", "store"):
+            for field in ("name", "quantity", "unit", "category_id", "note", "store", "price"):
                 if field in sent:
                     setattr(item, field, getattr(body, field))
             if "store" in sent:
                 item.store = (body.store or "").strip() or None
+            if "icon" in sent:
+                item.icon = (body.icon or "").strip() or None
+            if offer is not None:
+                item.offer_id = offer.id
+                item.offer_valid_until = offer.validity_end
+                if "store" not in sent:
+                    item.store = offer.store_name.strip()[:60] or None
+                if "price" not in sent:
+                    item.price = offer.price
+            elif "offer_id" in sent:
+                item.offer_id = None
+                item.offer_valid_until = None
             if "checked" in sent and body.checked is not None and body.checked != item.checked:
                 item.checked = body.checked
                 item.checked_at = datetime.now(UTC) if body.checked else None
@@ -179,6 +198,72 @@ async def delete_item(session: AsyncSession, household_id: uuid.UUID, item_id: u
     item.deleted_at = datetime.now(UTC)
     item.updated_at = item.deleted_at
     item.version += 1
+
+
+def _offer_key(name: str | None, store: str | None) -> tuple[str, str]:
+    def norm(s: str | None) -> str:
+        return " ".join((s or "").split()).casefold()
+
+    return norm(name), norm(store)
+
+
+async def add_from_offer(
+    session: AsyncSession, household_id: uuid.UUID, offer_id: uuid.UUID
+) -> tuple[ShoppingItem, bool]:
+    """Put an offer on the list: (item, created). An open item already linked to the offer, or
+    with the same product and store name, is returned instead of adding a second one."""
+    from .offers import aisle_emoji, get_offer
+
+    offer = await get_offer(session, offer_id)
+    wanted = _offer_key(offer.product_name, offer.store_name)
+    open_items = (
+        (
+            await session.execute(
+                select(ShoppingItem)
+                .where(
+                    ShoppingItem.household_id == household_id,
+                    ShoppingItem.checked.is_(False),
+                    ShoppingItem.deleted_at.is_(None),
+                )
+                .order_by(ShoppingItem.created_at, ShoppingItem.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for it in open_items:
+        if it.offer_id == offer.id or _offer_key(it.name, it.store) == wanted:
+            return it, False
+    item = ShoppingItem(
+        household_id=household_id,
+        name=offer.product_name.strip()[:200],
+        quantity=Decimal(1),
+        store=offer.store_name.strip()[:60] or None,
+        price=offer.price,
+        icon=aisle_emoji(offer.aisle),
+        offer_id=offer.id,
+        offer_valid_until=offer.validity_end,
+        source="manual",
+    )
+    session.add(item)
+    await session.flush()
+    return item, True
+
+
+async def remove_offer(session: AsyncSession, household_id: uuid.UUID, offer_id: uuid.UUID) -> int:
+    """Take every open item linked to this offer off the list (soft delete)."""
+    now = datetime.now(UTC)
+    res = await session.execute(
+        update(ShoppingItem)
+        .where(
+            ShoppingItem.household_id == household_id,
+            ShoppingItem.offer_id == offer_id,
+            ShoppingItem.checked.is_(False),
+            ShoppingItem.deleted_at.is_(None),
+        )
+        .values(deleted_at=now, updated_at=now, version=ShoppingItem.version + 1)
+    )
+    return res.rowcount or 0
 
 
 async def clear_checked(session: AsyncSession, household_id: uuid.UUID) -> int:
