@@ -1,0 +1,17 @@
+{
+  "sort_storage": "Storage",
+  "sort_category": "Category",
+  "grouped": "Grouped",
+  "hideCategories": "Hide categories",
+  "hiddenChip": "{{count}} hidden · Show all",
+  "spices": "Spices",
+  "noCategory": "No category",
+  "edit": "Edit",
+  "takeOut": "Take out…",
+  "setCount": "Set count",
+  "takeOutTitle": "Take out: {{name}}",
+  "takeOutAction": "Take out",
+  "takeOutAmount": "How many?",
+  "takeOutInvalid": "Enter an amount above 0 and at most {{max}}",
+  "inStock": "In stock: {{qty}}"
+}

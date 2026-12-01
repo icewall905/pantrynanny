@@ -18,6 +18,8 @@ data class ProductEntity(
     val packageUnit: String?,
     val stockUnit: String,
     val minStock: Double?,
+    /** Pieces per package (null = 1). */
+    val piecesPerPackage: Double? = null,
     val status: String,
     /** Authoritative server total (sum of batches). Pending local deltas are added at query time. */
     val totalQuantity: Double,
@@ -78,6 +80,8 @@ data class PendingOpEntity(
     val symbology: String?,
     val productId: String?,
     val quantity: Double,
+    /** Scanned packs (add only): sent as `packs` instead of [quantity]. */
+    val packs: Double? = null,
     val locationId: String?,
     val toLocationId: String?,
     val expiresAt: String?,

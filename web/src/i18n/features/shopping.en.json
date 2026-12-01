@@ -47,5 +47,13 @@
   "nothingTitle": "Everything is in the basket",
   "nothingBody": "Well shopped! Put things in stock or clear the basket.",
   "emptyBody": "Type an item above – or find something on offer.",
-  "browseOffers": "See this week's offers"
+  "browseOffers": "See this week's offers",
+  "sumEstimated": "~{{sum}} kr total (incl. estimates)",
+  "priceLabel": "Price (kr)",
+  "priceInvalid": "Enter a price, e.g. 12.50",
+  "saveAsNormal": "Save as normal price",
+  "editPrice": "Edit the price of {{name}}",
+  "editEstimate": "Estimated price {{price}} kr for {{name}} – tap to edit",
+  "verified": "Saved normal price",
+  "estimateHint": "Estimate: ~{{price}} kr"
 }

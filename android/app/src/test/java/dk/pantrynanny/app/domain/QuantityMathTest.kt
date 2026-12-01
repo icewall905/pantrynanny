@@ -2,6 +2,7 @@ package dk.pantrynanny.app.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,5 +64,25 @@ class QuantityMathTest {
         assertEquals(ScanMode.ADD, ScanMode.fromKey("add"))
         assertEquals(ScanMode.ADD, ScanMode.fromKey(null))
         assertEquals("remove", ScanMode.REMOVE.apiType)
+    }
+
+    @Test
+    fun scanPacksDeltaIsPacksTimesPieces() {
+        assertEquals(6.0, QuantityMath.packsDelta(1.0, 6.0), 0.0)
+        assertEquals(12.0, QuantityMath.packsDelta(2.0, 6.0), 0.0)
+        assertEquals(1.0, QuantityMath.packsDelta(1.0, null), 0.0)
+        assertEquals(1.0, QuantityMath.packsDelta(1.0, 0.0), 0.0)
+        // pending-sum: server total + optimistic pack deltas
+        assertEquals(16.0, QuantityMath.displayQuantity(4.0, listOf(QuantityMath.packsDelta(2.0, 6.0))), 0.0)
+    }
+
+    @Test
+    fun countAdjustOnlyWhenTextChanged() {
+        assertNull(QuantityMath.countAdjustDelta("5", "5", 3.0)) // untouched: stock changed meanwhile, do nothing
+        assertEquals(-2.0, QuantityMath.countAdjustDelta("5", "1", 3.0)!!, 0.0)
+        assertEquals(1.5, QuantityMath.countAdjustDelta("5", "4,5", 3.0)!!, 0.0)
+        assertNull(QuantityMath.countAdjustDelta("5", "3", 3.0)) // already there
+        assertNull(QuantityMath.countAdjustDelta("5", "abc", 3.0))
+        assertNull(QuantityMath.countAdjustDelta("5", "-1", 3.0))
     }
 }

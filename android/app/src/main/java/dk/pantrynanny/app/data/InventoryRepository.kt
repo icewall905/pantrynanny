@@ -30,6 +30,8 @@ class InventoryRepository(
         categoryId: String?,
         minStock: Double?,
         defaultLocationId: String?,
+        piecesPerPackage: Double? = current.piecesPerPackage,
+        convertStock: Boolean = false,
     ): EditResult {
         val fields = buildJsonObject {
             if (name != current.name) put("name", JsonPrimitive(name))
@@ -39,9 +41,12 @@ class InventoryRepository(
             if (defaultLocationId != current.defaultLocationId) {
                 put("default_location_id", defaultLocationId?.let { JsonPrimitive(it) } ?: JsonNull)
             }
+            if (piecesPerPackage != current.piecesPerPackage) {
+                put("pieces_per_package", piecesPerPackage?.let { JsonPrimitive(it) } ?: JsonNull)
+            }
         }
         if (fields.isEmpty()) return EditResult.NothingChanged
-        return when (val r = api.patchProduct(current.id, current.version, fields)) {
+        return when (val r = api.patchProduct(current.id, current.version, fields, convertStock && "pieces_per_package" in fields)) {
             is ApiResult.Ok -> {
                 cache.applyProduct(r.value)
                 EditResult.Saved

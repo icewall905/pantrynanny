@@ -13,6 +13,7 @@ from ..models import Product, ShoppingItem
 from ..schemas.common import MAX_OP_QTY
 from ..schemas.shopping import ShoppingCreate, ShoppingPatch
 from .inventory import StockView, list_inventory
+from .prices import norm_text, set_verified
 from .products import _assert_refs, get_product
 
 MAX_ITEM_QTY = Decimal(MAX_OP_QTY)
@@ -189,8 +190,18 @@ async def patch_item(
         mine = await get_item(session, household_id, item_id, lock=True)
         mine.deleted_at = datetime.now(UTC)
         await session.flush()
+        await _save_normal(session, household_id, body, other)
         return other
+    await _save_normal(session, household_id, body, item)
     return item
+
+
+async def _save_normal(
+    session: AsyncSession, household_id: uuid.UUID, body: ShoppingPatch, item: ShoppingItem
+) -> None:
+    # Outside the savepoint above, so a fold into another item cannot drop it.
+    if body.save_as_normal and body.price is not None:
+        await set_verified(session, household_id, item.name, body.price, item.product_id)
 
 
 async def delete_item(session: AsyncSession, household_id: uuid.UUID, item_id: uuid.UUID) -> None:
@@ -201,10 +212,7 @@ async def delete_item(session: AsyncSession, household_id: uuid.UUID, item_id: u
 
 
 def _offer_key(name: str | None, store: str | None) -> tuple[str, str]:
-    def norm(s: str | None) -> str:
-        return " ".join((s or "").split()).casefold()
-
-    return norm(name), norm(store)
+    return norm_text(name), norm_text(store)
 
 
 async def add_from_offer(

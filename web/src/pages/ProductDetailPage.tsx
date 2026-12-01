@@ -4,16 +4,17 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Camera, CalendarPlus, ChevronLeft, Pencil, RefreshCw, ShoppingBasket, Trash2, Undo2 } from 'lucide-react'
-import { ApiError, del, get, patch, post } from '../api/client'
+import { ApiError, del, get, post } from '../api/client'
 import { useCategories, useInvalidateStock, useInventoryDetail, useLocations } from '../api/queries'
 import type { InventoryItem, Product, StockBatch, Transaction } from '../api/types'
 import { ExpiryBadge } from '../components/ExpiryBadge'
 import { ProductThumb } from '../components/ProductThumb'
-import { conflictProduct, ProductForm } from '../components/ProductForm'
+import { ProductEditModal } from '../components/ProductEditModal'
+import { SetCountModal } from '../components/SetCountModal'
 import { QuantityStepper } from '../components/QuantityStepper'
 import { ExpiryDialog, useAddToShopping } from '../components/StockDialogs'
 import { useToast } from '../components/Toast'
-import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, Select, Skeleton } from '../components/ui'
+import { Badge, Button, Card, EmptyState, ErrorState, Modal, Select, Skeleton } from '../components/ui'
 import { useAuth, useSettings } from '../auth/AuthProvider'
 import { useStockOps } from '../hooks/useStock'
 import { formatDateTime, formatQty } from '../lib/format'
@@ -44,14 +45,12 @@ export default function ProductDetailPage() {
   const locs = useLocations()
   const cats = useCategories()
   const invalidate = useInvalidateStock()
-  const { adjustBy, setCount, move } = useStockOps()
+  const { adjustBy, move } = useStockOps()
   const addShop = useAddToShopping()
   const photoRef = useRef<HTMLInputElement>(null)
   const [editing, setEditing] = useState(false)
-  const [conflict, setConflict] = useState<Product | null>(null)
   const [expiryBatch, setExpiryBatch] = useState<StockBatch | null>(null)
   const [countOpen, setCountOpen] = useState(false)
-  const [countValue, setCountValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const refreshAll = () => {
@@ -59,24 +58,6 @@ export default function ProductDetailPage() {
     void qc.invalidateQueries({ queryKey: ['inventory'] })
     void qc.invalidateQueries({ queryKey: ['products'] })
   }
-
-  const save = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      patch<Product>(`/products/${id}`, body, { headers: { 'If-Match': String(q.data!.product.version) } }),
-    onSuccess: () => {
-      setEditing(false)
-      setConflict(null)
-      refreshAll()
-      toast.push(t('common.saved'), 'success')
-    },
-    onError: (e) => {
-      const c = conflictProduct(e)
-      if (c || (e instanceof ApiError && e.status === 409)) {
-        setConflict(c ?? q.data!.product)
-        toast.push(t('product.conflictTitle'), 'error')
-      } else toast.push(t('common.saveFailed'), 'error')
-    },
-  })
 
   const photo = useMutation({
     mutationFn: (file: File) => {
@@ -183,7 +164,6 @@ export default function ProductDetailPage() {
             />
             <Button
               onClick={() => {
-                setCountValue(String(item.total_quantity))
                 setCountOpen(true)
               }}
             >
@@ -326,48 +306,9 @@ export default function ProductDetailPage() {
         </Card>
       </div>
 
-      <Modal open={editing} onClose={() => setEditing(false)} title={t('common.edit')}>
-        <ProductForm
-          key={conflict?.version ?? p.version}
-          initial={conflict ?? p}
-          saving={save.isPending}
-          conflict={conflict}
-          onReload={() => {
-            setConflict(null)
-            refreshAll()
-          }}
-          onSubmit={(b) => save.mutate(b)}
-          onCancel={() => setEditing(false)}
-        />
-      </Modal>
+      <ProductEditModal product={editing ? p : null} stockQuantity={item.total_quantity} onClose={() => setEditing(false)} />
 
-      <Modal
-        open={countOpen}
-        onClose={() => setCountOpen(false)}
-        title={t('product.setCount')}
-        footer={
-          <>
-            <Button onClick={() => setCountOpen(false)}>{t('common.cancel')}</Button>
-            <Button
-              variant="primary"
-              loading={setCount.isPending}
-              onClick={() => {
-                const target = Number(countValue.replace(',', '.'))
-                if (Number.isFinite(target) && target >= 0 && target !== item.total_quantity)
-                  setCount.mutate({ productId: p.id, current: item.total_quantity, target })
-                setCountOpen(false)
-              }}
-            >
-              {t('common.save')}
-            </Button>
-          </>
-        }
-      >
-        <p className="mb-3 text-sm text-ink-500">{t('product.setCountHint')}</p>
-        <Field label={t('product.actualCount')}>
-          {(fid) => <Input id={fid} inputMode="decimal" autoFocus value={countValue} onChange={(e) => setCountValue(e.target.value)} />}
-        </Field>
-      </Modal>
+      <SetCountModal target={countOpen ? { productId: p.id, current: item.total_quantity } : null} onClose={() => setCountOpen(false)} />
 
       <ExpiryDialog item={expiryBatch ? asItem : null} batch={expiryBatch ?? undefined} onClose={() => setExpiryBatch(null)} />
 

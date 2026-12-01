@@ -61,7 +61,7 @@ class AppContainer(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val db: AppDatabase = Room.databaseBuilder(app, AppDatabase::class.java, "pantrynanny.db")
-        .addMigrations(Migrations.MIGRATION_1_2)
+        .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3)
         .build()
     val settings = SettingsStore(app)
     val tokens = TokenStore(app)

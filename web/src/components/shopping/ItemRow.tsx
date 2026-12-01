@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Minus, Plus, Trash2 } from 'lucide-react'
 import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
-import { AISLE_BY_ID, formatKr, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
+import { AISLE_BY_ID, estimateOf, formatKr, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
 import { cn, formatQty } from '../../lib/format'
+import { PriceEditor } from './PriceEditor'
 
 /** Round tick button (role checkbox). */
 export function TickButton({ checked, label, onClick }: { checked: boolean; label: string; onClick: () => void }) {
@@ -103,6 +105,7 @@ export function ItemRow({
   onDelete,
   onUseDeal,
   onQuantity,
+  onPrice,
 }: {
   entry: Entry<ShoppingItem>
   showStore: boolean
@@ -113,8 +116,10 @@ export function ItemRow({
   onDelete: () => void
   onUseDeal: (o: Offer) => void
   onQuantity: (q: number) => void
+  onPrice?: (price: number | null, saveAsNormal: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
+  const [pricing, setPricing] = useState(false)
   const lang = langOf(i18n.language)
   const item = entry.item
   const done = item.checked
@@ -122,6 +127,9 @@ export function ItemRow({
   const deal = done ? null : entry.deal
   const soon = !entry.ended && entry.endsSoon ? validityText(entry.validityLabel, lang) : null
   const note = item.note?.trim()
+  const estimate = estimateOf(item, entry.price)
+  const priceBtn =
+    'rounded px-0.5 tabular-nums focus-visible:outline-2 focus-visible:outline-leaf-500 ' + (onPrice ? 'hover:bg-cream-200' : '')
   return (
     <li className="flex min-h-16 items-center gap-1 py-1.5 pr-1 sm:gap-2">
       <TickButton checked={done} label={t('shopping.check', { name: item.name })} onClick={onToggle} />
@@ -138,10 +146,32 @@ export function ItemRow({
         >
           {entry.title}
         </button>
-        {(store || entry.price != null || entry.ended || soon || deal || note) && (
+        {(store || entry.price != null || estimate || entry.ended || soon || deal || note) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
             {store && <StoreBadge store={store} logo={logos.get(store)} />}
-            {entry.price != null && <span className="font-semibold tabular-nums">{formatKr(entry.price)} kr</span>}
+            {entry.price != null && (
+              <button
+                type="button"
+                disabled={!onPrice}
+                onClick={() => setPricing(true)}
+                aria-label={t('shopping.editPrice', { name: item.name })}
+                className={cn(priceBtn, 'font-semibold')}
+              >
+                {formatKr(entry.price)} kr
+              </button>
+            )}
+            {estimate && (
+              <button
+                type="button"
+                disabled={!onPrice}
+                onClick={() => setPricing(true)}
+                aria-label={t('shopping.editEstimate', { name: item.name, price: formatKr(estimate.price) }) + (estimate.verified ? `, ${t('shopping.verified')}` : '')}
+                className={cn(priceBtn, 'text-ink-500')}
+              >
+                ~{formatKr(estimate.price)} kr
+                {estimate.verified && <Check className="ml-0.5 inline size-3 text-leaf-600" strokeWidth={3} aria-hidden />}
+              </button>
+            )}
             {entry.ended ? (
               <span className="font-semibold text-tomato-600">{t('shopping.offerEnded')}</span>
             ) : soon ? (
@@ -162,6 +192,17 @@ export function ItemRow({
             )}
             {note && <span className="truncate text-ink-500">{note}</span>}
           </div>
+        )}
+        {pricing && onPrice && (
+          <PriceEditor
+            initial={entry.price}
+            estimate={!!estimate}
+            onCancel={() => setPricing(false)}
+            onSave={(price, normal) => {
+              setPricing(false)
+              onPrice(price, normal)
+            }}
+          />
         )}
       </div>
       {done ? (

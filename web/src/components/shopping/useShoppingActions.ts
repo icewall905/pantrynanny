@@ -25,6 +25,10 @@ export interface EditChanges {
   store: string | null
   icon: string | null
   note: string | null
+  /** left out = unchanged; null = clear the price */
+  price?: number | null
+  /** with a price: also keep it as the item's normal price */
+  saveAsNormal?: boolean
 }
 
 /** The server's copy of the item from a 409 version_conflict body ({detail, code, item}), if any. */
@@ -217,8 +221,27 @@ export function useShoppingActions() {
     if (c.store !== shownStore) body.store = c.store ?? (impliesStore ? ANY_STORE_VALUE : null)
     if ((c.icon ?? '') !== (item.icon ?? '')) body.icon = c.icon
     if ((c.note ?? '') !== (item.note ?? '')) body.note = c.note
+    if (c.price !== undefined && (c.price !== (item.price ?? null) || (c.price != null && c.saveAsNormal))) {
+      body.price = c.price
+      if (c.price != null && c.saveAsNormal) body.save_as_normal = true
+    }
     if (!Object.keys(body).length) return
-    const prev = await optimistic(item.id, (l) => l.map((i) => (i.id === item.id ? { ...i, ...body } : i)))
+    const { save_as_normal: _normal, ...local } = body // eslint-disable-line @typescript-eslint/no-unused-vars
+    const prev = await optimistic(item.id, (l) => l.map((i) => (i.id === item.id ? { ...i, ...local, ...('price' in local ? { line_total: null } : {}) } : i)))
+    await perform(
+      () => patch<ShoppingItem>(`/shopping/${item.id}`, body, { headers: { 'If-Match': String(item.version) } }),
+      { id: item.id, prev },
+    )
+  }
+
+  /** Set (or clear) the price from the row; `saveAsNormal` also keeps it as the verified normal price. */
+  const setPrice = async (item: ShoppingItem, price: number | null, saveAsNormal: boolean) => {
+    if (price === (item.price ?? null)) {
+      if (!(saveAsNormal && price != null)) return
+    }
+    const body: Record<string, unknown> = { price }
+    if (price != null && saveAsNormal) body.save_as_normal = true
+    const prev = await optimistic(item.id, (l) => l.map((i) => (i.id === item.id ? { ...i, price, line_total: null } : i)))
     await perform(
       () => patch<ShoppingItem>(`/shopping/${item.id}`, body, { headers: { 'If-Match': String(item.version) } }),
       { id: item.id, prev },
@@ -297,5 +320,5 @@ export function useShoppingActions() {
   const clearChecked = () => perform(() => post('/shopping/clear-checked'))
   const reset = () => perform(() => post('/shopping/clear'))
 
-  return { addText, addProduct, addFromOffer, toggle, stepQuantity, update, linkOffer, remove, restore, clearChecked, reset }
+  return { addText, addProduct, addFromOffer, toggle, stepQuantity, update, setPrice, linkOffer, remove, restore, clearChecked, reset }
 }

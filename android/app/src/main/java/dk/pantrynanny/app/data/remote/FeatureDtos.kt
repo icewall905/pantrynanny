@@ -82,6 +82,13 @@ data class ShoppingItemDto(
     /** Emoji picked for the item (also fixes its aisle). */
     val icon: String? = null,
     @Serializable(with = dk.pantrynanny.app.domain.offers.FlexibleDouble::class) val price: Double? = null,
+    /** Server estimate (only when [price] is null). */
+    @SerialName("estimated_price")
+    @Serializable(with = dk.pantrynanny.app.domain.offers.FlexibleDouble::class) val estimatedPrice: Double? = null,
+    /** 'offer' | 'manual' | 'verified' | 'offers' | 'ai' | null. */
+    @SerialName("price_source") val priceSource: String? = null,
+    @SerialName("line_total")
+    @Serializable(with = dk.pantrynanny.app.domain.offers.FlexibleDouble::class) val lineTotal: Double? = null,
     /** PantryNanny offer uuid the item was added from. */
     @SerialName("offer_id") val offerId: String? = null,
     @SerialName("offer_valid_until") val offerValidUntil: String? = null,

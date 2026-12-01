@@ -115,7 +115,7 @@ async def test_admin_can_set_endpoint_and_member_cannot(env, app):
     assert cfg["base_url"] == "http://192.0.2.20:8080/v1"
     assert cfg["api_key"] is None and cfg["has_api_key"] is True  # never echoed
     assert cfg["timeout_s"] == 180 and cfg["disable_thinking"] is True
-    assert cfg["features"] == {"chat": True, "recipes": False, "photo": True}
+    assert cfg["features"] == {"chat": True, "recipes": False, "photo": True, "prices": True}
     assert "sk-local" not in r.text
 
     # the setting is used straight away: the recipes feature is off, chat sends no-thinking

@@ -89,6 +89,9 @@ interface BatchDao {
     @Query("SELECT * FROM batches WHERE productId = :productId ORDER BY expiresAt IS NULL, expiresAt")
     fun observeForProduct(productId: String): Flow<List<BatchEntity>>
 
+    @Query("SELECT * FROM batches WHERE quantity > 0")
+    fun observeAll(): Flow<List<BatchEntity>>
+
     @Query("DELETE FROM batches WHERE productId = :productId")
     suspend fun deleteForProduct(productId: String)
 

@@ -36,6 +36,8 @@ data class ProductDto(
     @SerialName("package_unit") val packageUnit: String? = null,
     @SerialName("stock_unit") val stockUnit: String = "pcs",
     @SerialName("min_stock") val minStock: Double? = null,
+    /** Pieces in one package (null = 1). */
+    @SerialName("pieces_per_package") val piecesPerPackage: Double? = null,
     val aliases: List<String> = emptyList(),
     val barcodes: List<BarcodeDto> = emptyList(),
     val status: String = "known",
@@ -125,7 +127,10 @@ data class OpDto(
     val barcode: String? = null,
     val symbology: String? = null,
     @SerialName("product_id") val productId: String? = null,
-    val quantity: Double = 1.0,
+    /** Omitted for packs ops (the server multiplies packs x pieces_per_package). */
+    val quantity: Double? = null,
+    /** add only: scanned packs; used instead of [quantity]. */
+    val packs: Double? = null,
     @SerialName("location_id") val locationId: String? = null,
     @SerialName("to_location_id") val toLocationId: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,

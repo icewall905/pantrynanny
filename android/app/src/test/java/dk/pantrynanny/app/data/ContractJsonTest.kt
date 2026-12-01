@@ -224,4 +224,49 @@ class ContractJsonTest {
     // Helper: encode a value and return it as a JsonObject.
     private fun Json.encodeToJsonElementForTest(op: dk.pantrynanny.app.data.remote.OpDto): JsonObject =
         encodeToJsonElement(dk.pantrynanny.app.data.remote.OpDto.serializer(), op).jsonObject
+
+    @Test
+    fun productParsesPiecesPerPackage() {
+        val p = AppJson.decodeFromString(
+            dk.pantrynanny.app.data.remote.ProductDto.serializer(),
+            """{"id":"p1","name":"Øl","pieces_per_package":6}""",
+        )
+        assertEquals(6.0, p.piecesPerPackage!!, 0.0)
+        assertEquals(6.0, p.toEntity(0.0).piecesPerPackage!!, 0.0)
+        assertNull(AppJson.decodeFromString(dk.pantrynanny.app.data.remote.ProductDto.serializer(), """{"id":"p2"}""").piecesPerPackage)
+    }
+
+    @Test
+    fun scanPacksOpSendsPacksWithoutQuantity() {
+        val op = PendingOpEntity(
+            clientOpId = "c1", type = "add", barcode = "5701234567899", symbology = "ean_13", productId = "p1",
+            quantity = 1.0, packs = 1.0, locationId = null, toLocationId = null, expiresAt = null,
+            undoesClientOpId = null, occurredAt = "2026-10-19T12:00:00Z", localDelta = 6.0,
+        ).toDto()
+        val o = AppJson.encodeToJsonElementForTest(op)
+        assertEquals(1.0, o["packs"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertFalse(o.containsKey("quantity"))
+        // a plain quantity op still sends quantity and no packs
+        val plain = AppJson.encodeToJsonElementForTest(
+            PendingOpEntity(
+                clientOpId = "c2", type = "remove", barcode = null, symbology = null, productId = "p1", quantity = 2.0,
+                locationId = null, toLocationId = null, expiresAt = null, undoesClientOpId = null,
+                occurredAt = "2026-10-19T12:00:00Z", localDelta = -2.0,
+            ).toDto(),
+        )
+        assertEquals(2.0, plain["quantity"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertFalse(plain.containsKey("packs"))
+    }
+
+    @Test
+    fun shoppingItemParsesPriceFields() {
+        val i = AppJson.decodeFromString(
+            dk.pantrynanny.app.data.remote.ShoppingItemDto.serializer(),
+            """{"id":"s1","name":"Kaffe","estimated_price":"25.50","price_source":"ai","line_total":51,"price":null}""",
+        )
+        assertEquals(25.5, i.estimatedPrice!!, 0.0)
+        assertEquals("ai", i.priceSource)
+        assertEquals(51.0, i.lineTotal!!, 0.0)
+        assertNull(i.price)
+    }
 }

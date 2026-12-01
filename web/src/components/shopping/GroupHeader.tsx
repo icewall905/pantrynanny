@@ -24,7 +24,12 @@ export function GroupHeader({ group, groupBy, atStore, logos }: { group: Group; 
         <span className="text-xs font-semibold text-ink-500 tabular-nums">
           {group.open}/{group.total}
         </span>
-        {group.sum > 0 && <span className="text-xs font-bold tabular-nums">{formatKr(group.sum)} kr</span>}
+        {group.sum > 0 && (
+          <span className="text-xs font-bold tabular-nums">
+            {group.sumEstimated ? '~' : ''}
+            {formatKr(group.sum)} kr
+          </span>
+        )}
       </div>
       <div
         role="progressbar"

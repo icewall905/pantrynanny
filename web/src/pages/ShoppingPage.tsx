@@ -10,7 +10,7 @@ import { useOffers } from '../api/offers'
 import { useToast } from '../components/Toast'
 import { Button, EmptyState, ErrorState, ListSkeleton } from '../components/ui'
 import { shoppingToText } from '../lib/format'
-import { enrichItems, groupEntries, offersOnList, storeLogos, type Entry } from '../lib/offers'
+import { enrichItems, entriesTotal, groupEntries, offersOnList, storeLogos, type Entry } from '../lib/offers'
 import { AddBar } from '../components/shopping/AddBar'
 import { EditItemDialog } from '../components/shopping/EditItemDialog'
 import { GroupHeader } from '../components/shopping/GroupHeader'
@@ -61,11 +61,11 @@ export default function ShoppingPage() {
         sort,
       ).flatMap((g) => g.entries),
       openCount: visible.filter((e) => !e.item.checked).length,
-      openSum: visible.reduce((s, e) => s + (e.item.checked ? 0 : (e.price ?? 0)), 0),
+      openTotal: entriesTotal(visible.filter((e) => !e.item.checked)),
       hidden: atStore ? entries.filter((e) => !e.item.checked && e.store != null && e.store !== atStore).length : 0,
     }
   }, [entries, atStore, effectiveGroup, sort])
-  const { groups, ticked, openCount, openSum, hidden } = view
+  const { groups, ticked, openCount, openTotal, hidden } = view
   const storeOptions = useMemo(() => {
     const counts = new Map<string, number>(offerStores.map((s) => [s, 0]))
     for (const e of entries) if (e.store) counts.set(e.store, (counts.get(e.store) ?? 0) + (e.item.checked ? 0 : 1))
@@ -100,6 +100,7 @@ export default function ShoppingPage() {
       onDelete={() => void act.remove(e.item)}
       onUseDeal={(o) => void act.linkOffer(e.item, o)}
       onQuantity={(q) => act.stepQuantity(e.item.id, q - e.item.quantity)}
+      onPrice={(price, normal) => void act.setPrice(e.item, price, normal)}
     />
   )
 
@@ -168,7 +169,8 @@ export default function ShoppingPage() {
         <>
           {items.length > 0 && (
             <ListControls
-              openSum={openSum}
+              openSum={openTotal.value}
+              openEstimated={openTotal.estimated}
               atStore={atStore}
               groupBy={effectiveGroup}
               sort={sort}

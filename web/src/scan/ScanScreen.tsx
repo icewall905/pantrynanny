@@ -372,7 +372,8 @@ export default function ScanScreen({ settings, kiosk, wake, initialMode, onExit,
           barcode: ev.value,
           symbology: ev.format,
           product_id: product?.id ?? null,
-          quantity: 1,
+          // a scan adds whole packages (the server knows pieces_per_package); removing stays per piece
+          ...(type === 'add' ? { packs: 1 } : { quantity: 1 }),
           location_id: locationRef.current,
         })
       } catch (e) {
@@ -435,7 +436,7 @@ export default function ScanScreen({ settings, kiosk, wake, initialMode, onExit,
             barcode: c.barcode,
             symbology: c.format ?? null,
             product_id: c.product?.id ?? null,
-            quantity: k,
+            ...(c.type === 'add' ? { packs: k } : { quantity: k }),
             location_id: locationRef.current,
           })
           beep(c.type)

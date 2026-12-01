@@ -23,6 +23,7 @@ from ..config import Settings
 from ..errors import AppError, not_found
 from ..logging import get_logger
 from ..models import AppSetting, Offer, OfferProductAction
+from .prices import record_offer_prices
 
 log = get_logger("pantrynanny.offers")
 
@@ -215,6 +216,8 @@ async def refresh_from_lifehub(
         await session.execute(
             stmt.on_conflict_do_update(index_elements=["store_name", "source_id"], set_=cols)
         )
+
+    await record_offer_prices(session, values)
 
     # Gone from LifeHub (withdrawn, or ended) or ended over a day ago. An empty answer is more
     # likely a LifeHub hiccup than "no offers anywhere", so it only drops ended offers.

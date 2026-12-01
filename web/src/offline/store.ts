@@ -15,6 +15,7 @@ import type {
 } from '../api/types'
 import { normalizeBarcode, stripBarcode, type NormalizedBarcode } from './normalize'
 import { uuid } from './uuid'
+import { opDelta, piecesPerPackage } from '../lib/packs'
 import type { FailedRecord, HistoryRecord, InventoryRecord, PendingRecord, SyncStatus } from './types'
 
 export type NewOp = Omit<ClientOp, 'client_op_id' | 'occurred_at'> &
@@ -327,7 +328,7 @@ export class OfflineStore {
   private async writeOp(full: ClientOp): Promise<void> {
     const norm = full.barcode ? normalizeBarcode(full.barcode, full.symbology) : null
     const db = await this.db()
-    const tx = db.transaction(['pendingOps', 'meta', 'scanHistory', 'barcodeIndex'], 'readwrite')
+    const tx = db.transaction(['pendingOps', 'meta', 'scanHistory', 'barcodeIndex', 'products'], 'readwrite')
     const meta = tx.objectStore('meta')
     const seq = (((await meta.get('seq')) as number | undefined) ?? 0) + 1
     await meta.put(seq, 'seq')
@@ -335,10 +336,11 @@ export class OfflineStore {
       full.product_id ?? ((norm ? ((await tx.objectStore('barcodeIndex').get(norm.code)) as UUID | undefined) : undefined) ?? null)
     const hist = tx.objectStore('scanHistory')
     let delta = 0
-    if (full.type === 'add') delta = full.quantity
-    else if (full.type === 'remove') delta = -full.quantity
-    else if (full.type === 'adjust') delta = full.quantity
-    else if (full.type === 'undo' && full.undoes_client_op_id) {
+    if (full.type === 'add' || full.type === 'remove' || full.type === 'adjust') {
+      // packs: the cached product says how many pieces one package is
+      const cached = full.packs != null && key ? ((await tx.objectStore('products').get(key)) as Product | undefined) : undefined
+      delta = opDelta(full, piecesPerPackage(cached))
+    } else if (full.type === 'undo' && full.undoes_client_op_id) {
       const h = (await hist.get(full.undoes_client_op_id)) as HistoryRecord | undefined
       if (h && !h.undone) {
         delta = -h.delta
@@ -443,7 +445,7 @@ export class OfflineStore {
   /** Put a rejected op back into the queue (e.g. after the user fixed the cause). */
   async retryFailedOp(id: string) {
     const db = await this.db()
-    const tx = db.transaction(['failedOps', 'pendingOps', 'meta', 'scanHistory'], 'readwrite')
+    const tx = db.transaction(['failedOps', 'pendingOps', 'meta', 'scanHistory', 'products'], 'readwrite')
     const f = (await tx.objectStore('failedOps').get(id)) as FailedRecord | undefined
     if (!f) {
       await tx.done
@@ -462,7 +464,8 @@ export class OfflineStore {
     const seq = (((await meta.get('seq')) as number | undefined) ?? 0) + 1
     await meta.put(seq, 'seq')
     await tx.objectStore('failedOps').delete(id)
-    const delta = f.op.type === 'add' || f.op.type === 'adjust' ? f.op.quantity : f.op.type === 'remove' ? -f.op.quantity : 0
+    const cached = f.op.packs != null && f.op.product_id ? ((await tx.objectStore('products').get(f.op.product_id)) as Product | undefined) : undefined
+    const delta = opDelta(f.op, piecesPerPackage(cached))
     await tx.objectStore('pendingOps').put({
       client_op_id: id,
       seq,

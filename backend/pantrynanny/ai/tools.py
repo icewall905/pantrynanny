@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Category, Location
+from ..services import prices as prices_svc
 from ..services import shopping as shopping_svc
 from ..services.inventory import StockView, list_inventory
 
@@ -295,14 +296,32 @@ async def get_low_stock_items(ctx: ToolContext, a: NoArgs) -> dict:
     return _items_result(items)
 
 
+def _price_fields(o) -> dict:
+    est = o.price if o.price is not None else o.estimated_price
+    if est is None:
+        return {}
+    return {
+        "price": _qty(est),
+        "price_source": o.price_source,
+        "line_total": _qty(o.line_total),
+    }
+
+
 async def get_shopping_list(ctx: ToolContext, a: NoArgs) -> dict:
     rows = await shopping_svc.list_items(ctx.session, ctx.household_id)
+    priced = {
+        o.id: o
+        for o in await prices_svc.decorate(
+            ctx.session, ctx.household_id, [r for r in rows if not r.checked]
+        )
+    }
     items = [
         {
             "name": clean(r.name),
             "quantity": _qty(r.quantity),
             **({"unit": clean(r.unit, 8)} if r.unit else {}),
             **({"note": clean(r.note, 80)} if r.note else {}),
+            **_price_fields(priced[r.id]),
         }
         for r in rows
         if not r.checked

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Trash2 } from 'lucide-react'
 import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
-import { capitalize, formatKr, ICONS, langOf, offerValidity, searchOffers, validityText, type Entry, type IndexedOffer } from '../../lib/offers'
+import { capitalize, estimateOf, formatKr, parsePrice, ICONS, langOf, offerValidity, searchOffers, validityText, type Entry, type IndexedOffer } from '../../lib/offers'
 import { Button, Field, Input, Modal } from '../ui'
 import { cn } from '../../lib/format'
 import { ItemIcon, OfferImage } from './ItemRow'
@@ -35,6 +35,10 @@ export function EditItemDialog({
   const [store, setStore] = useState(entry.store ?? '')
   const [icon, setIcon] = useState(entry.item.icon ?? '')
   const [note, setNote] = useState(entry.item.note ?? '')
+  const estimate = estimateOf(entry.item, entry.price)
+  const [price, setPrice] = useState(entry.item.price != null ? String(entry.item.price).replace('.', ',') : '')
+  const [normal, setNormal] = useState(!!estimate)
+  const parsedPrice = parsePrice(price)
   const featured = entry.offer ?? entry.deal
   const matches = useMemo(() => {
     const found = searchOffers(indexed, entry.title, { store: store || atStore, limit: 4 })
@@ -42,7 +46,15 @@ export function EditItemDialog({
   }, [indexed, entry.title, store, atStore, featured])
   const storeChoices = [...new Set([...stores, ...(entry.store ? [entry.store] : [])])]
   const save = () => {
-    onSave({ name: capitalize(name), store: store || null, icon: icon || null, note: note.trim() || null })
+    if (parsedPrice === undefined) return
+    onSave({
+      name: capitalize(name),
+      store: store || null,
+      icon: icon || null,
+      note: note.trim() || null,
+      price: parsedPrice,
+      saveAsNormal: normal && parsedPrice != null,
+    })
     onClose()
   }
   const chip = (on: boolean) =>
@@ -68,7 +80,7 @@ export function EditItemDialog({
             <Trash2 className="size-4" /> {t('common.delete')}
           </Button>
           <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="primary" disabled={!name.trim()} onClick={save}>
+          <Button variant="primary" disabled={!name.trim() || parsedPrice === undefined} onClick={save}>
             {t('common.save')}
           </Button>
         </>
@@ -128,6 +140,29 @@ export function EditItemDialog({
             ))}
           </div>
         </fieldset>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <Field
+            label={t('shopping.priceLabel')}
+            hint={parsedPrice === undefined ? t('shopping.priceInvalid') : estimate ? t('shopping.estimateHint', { price: formatKr(estimate.price) }) : undefined}
+            className="w-32"
+          >
+            {(id) => (
+              <Input
+                id={id}
+                inputMode="decimal"
+                placeholder={estimate ? `~${formatKr(estimate.price)}` : 'kr'}
+                aria-invalid={parsedPrice === undefined}
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+              />
+            )}
+          </Field>
+          <label className="flex min-h-11 items-center gap-2 pb-0.5 text-sm font-medium text-ink-700">
+            <input type="checkbox" className="size-4 accent-leaf-600" checked={normal} onChange={(e) => setNormal(e.target.checked)} />
+            {t('shopping.saveAsNormal')}
+          </label>
+        </div>
 
         <Field label={t('shopping.note')}>{(id) => <Input id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}</Field>
 

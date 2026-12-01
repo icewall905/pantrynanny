@@ -64,6 +64,7 @@ import dk.pantrynanny.app.data.local.BarcodeEntity
 import dk.pantrynanny.app.data.local.BatchEntity
 import dk.pantrynanny.app.data.local.CategoryEntity
 import dk.pantrynanny.app.data.local.LocationEntity
+import dk.pantrynanny.app.data.local.ProductEntity
 import dk.pantrynanny.app.data.local.ProductWithQty
 import dk.pantrynanny.app.domain.QuantityMath
 import dk.pantrynanny.app.domain.ScanMode
@@ -241,21 +242,10 @@ class ProductDetailViewModel(private val c: AppContainer, private val productId:
         }
     }
 
-    fun save(name: String, brand: String, categoryId: String?, minStock: String, defaultLocationId: String?, onSaved: () -> Unit) {
+    fun save(values: ProductEditValues, convertStock: Boolean, onSaved: () -> Unit) {
         val current = state.value.product?.product ?: return
-        val min = minStock.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-        if (minStock.isNotBlank() && min == null) {
-            _events.tryEmit(UiMessage(R.string.error_invalid_number))
-            return
-        }
-        if (name.isBlank()) {
-            _events.tryEmit(UiMessage(R.string.error_name_required))
-            return
-        }
         viewModelScope.launch {
-            val result = c.inventoryRepository.editProduct(
-                current, name.trim(), brand.trim().ifEmpty { null }, categoryId, min, defaultLocationId,
-            )
+            val result = saveProductEdit(c, current, values, convertStock)
             when (result) {
                 EditResult.Saved -> {
                     _events.tryEmit(UiMessage(R.string.edit_saved))
@@ -268,6 +258,21 @@ class ProductDetailViewModel(private val c: AppContainer, private val productId:
             }
         }
     }
+}
+
+/** Validate the raw form values and PATCH the product; shared by the product screen and the inventory sheet. */
+suspend fun saveProductEdit(c: AppContainer, current: ProductEntity, v: ProductEditValues, convertStock: Boolean): EditResult {
+    val min = v.minStock.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    if (v.minStock.isNotBlank() && min == null) return EditResult.Failed(c.app.getString(R.string.error_invalid_number))
+    val pieces = parsePieces(v.piecesPerPackage).getOrElse { return EditResult.Failed(c.app.getString(R.string.error_invalid_number)) }
+    if (v.name.isBlank()) return EditResult.Failed(c.app.getString(R.string.error_name_required))
+    val convert = convertStock && piecesChanged(current.piecesPerPackage, pieces)
+    val r = c.inventoryRepository.editProduct(
+        current, v.name.trim(), v.brand.trim().ifEmpty { null }, v.categoryId, min, v.locationId, pieces, convert,
+    )
+    // The server rescaled the stock: pull it into the cache.
+    if (r == EditResult.Saved && convert) c.syncNowManually()
+    return r
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -427,13 +432,14 @@ fun ProductDetailScreen(
                 }
                 PhotoSection(p.imageUrl, p.name, uploading, onPhoto = vm::uploadPhoto)
                 Spacer(Modifier.height(8.dp))
-                EditForm(
+                ProductEditForm(
                     key = p.id + ":" + p.version,
                     item = item,
-                    ui = ui,
+                    categories = ui.categories,
+                    locations = ui.locations,
                     onCancel = { if (register) onBack() else editing = false },
-                    onSave = { name, brand, cat, min, loc ->
-                        vm.save(name, brand, cat, min, loc) { if (register) onBack() else editing = false }
+                    onSave = { values, convert ->
+                        vm.save(values, convert) { if (register) onBack() else editing = false }
                     },
                 )
             }
@@ -487,55 +493,5 @@ private fun PhotoSection(imageUrl: String?, name: String, uploading: Boolean, on
             onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         ) { Text(stringResource(R.string.photo_choose)) }
         if (uploading) Text(stringResource(R.string.photo_uploading))
-    }
-}
-
-@Composable
-private fun EditForm(
-    key: String,
-    item: ProductWithQty,
-    ui: DetailUiState,
-    onCancel: () -> Unit,
-    onSave: (String, String, String?, String, String?) -> Unit,
-) {
-    val p = item.product
-    // An unknown product still carries the server placeholder name ("Ukendt vare <barcode>"): start empty.
-    var name by remember(key) { mutableStateOf(if (p.status == "unknown") "" else p.name) }
-    var brand by remember(key) { mutableStateOf(p.brand ?: "") }
-    var minStock by remember(key) { mutableStateOf(p.minStock?.let { QuantityMath.format(it) } ?: "") }
-    var categoryId by remember(key) { mutableStateOf(p.categoryId) }
-    var locationId by remember(key) { mutableStateOf(p.defaultLocationId) }
-    val none = stringResource(R.string.none)
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = name, onValueChange = { name = it }, singleLine = true,
-            label = { Text(stringResource(R.string.field_name)) }, modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = brand, onValueChange = { brand = it }, singleLine = true,
-            label = { Text(stringResource(R.string.field_brand)) }, modifier = Modifier.fillMaxWidth(),
-        )
-        Text(stringResource(R.string.field_category))
-        Dropdown(
-            options = listOf<Pair<String?, String>>(null to none) + ui.categories.map { it.id to it.name },
-            selectedId = categoryId,
-            onSelect = { categoryId = it },
-        )
-        OutlinedTextField(
-            value = minStock, onValueChange = { minStock = it }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            label = { Text(stringResource(R.string.field_min_stock)) }, modifier = Modifier.fillMaxWidth(),
-        )
-        Text(stringResource(R.string.field_default_location))
-        Dropdown(
-            options = listOf<Pair<String?, String>>(null to none) + ui.locations.map { it.id to it.name },
-            selectedId = locationId,
-            onSelect = { locationId = it },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onSave(name, brand, categoryId, minStock, locationId) }) { Text(stringResource(R.string.save)) }
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
-        }
     }
 }

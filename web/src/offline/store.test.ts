@@ -43,7 +43,7 @@ function fakeServer() {
         if (prev) return { ...prev, status: 'duplicate' }
         if (state.rejectIds.has(op.client_op_id))
           return { client_op_id: op.client_op_id, status: 'rejected', error: 'nope', error_code: 'invalid_quantity', transaction_id: null, product: null, total_quantity: null }
-        const d = op.type === 'remove' ? -op.quantity : op.type === 'undo' ? -1 : op.quantity
+        const d = op.type === 'remove' ? -(op.quantity ?? 0) : op.type === 'undo' ? -1 : (op.quantity ?? 0)
         totals.set('p1', (totals.get('p1') ?? 0) + d)
         const r: OpResult = { client_op_id: op.client_op_id, status: 'applied', error: null, transaction_id: 't', product: P, total_quantity: totals.get('p1')! }
         seen.set(op.client_op_id, r)
@@ -161,6 +161,18 @@ describe('offline queue', () => {
     srv.state.down = true
     await add(s)
     expect(await s.displayedQuantity(p)).toBe(7)
+  })
+
+  it('a packs add counts pieces_per_package pieces locally and is sent as packs', async () => {
+    const s = mk()
+    const p = { ...product('p1', '05701234567899'), pieces_per_package: 5 }
+    await s.cacheProduct(p)
+    srv.state.down = true
+    await s.enqueueOp({ type: 'add', barcode: '5701234567899', symbology: 'ean_13', product_id: 'p1', packs: 1 })
+    expect(await s.displayedQuantity(p)).toBe(5)
+    const [rec] = await s.getPending()
+    expect(rec.op.packs).toBe(1)
+    expect(rec.op.quantity).toBeUndefined()
   })
 
   it('tracks pending quantity for barcodes unknown locally', async () => {
@@ -309,6 +321,23 @@ describe('offline queue', () => {
     expect((await s.getPending()).map((x) => x.client_op_id)).toEqual([bad.client_op_id])
     await s.syncNow()
     expect(srv.totals.get('p1')).toBe(1)
+  })
+
+  it('retryFailedOp of a packs add keeps it and counts pieces_per_package locally', async () => {
+    const s = mk()
+    const p = { ...product('p1', '05701234567899'), pieces_per_package: 5 }
+    await s.cacheProduct(p)
+    const bad = await s.enqueueOp({ type: 'add', barcode: '5701234567899', symbology: 'ean_13', product_id: 'p1', packs: 1 })
+    srv.state.rejectIds.add(bad.client_op_id)
+    await s.syncNow()
+    srv.state.rejectIds.clear()
+    srv.state.down = true
+    await s.cacheProduct(p) // the fake server's snapshot replaced it
+    await s.retryFailedOp(bad.client_op_id)
+    expect((await s.getFailedOps()).length).toBe(0)
+    const pend = await s.getPending()
+    expect(pend.map((x) => x.client_op_id)).toEqual([bad.client_op_id])
+    expect(pend[0].delta).toBe(5)
   })
 })
 

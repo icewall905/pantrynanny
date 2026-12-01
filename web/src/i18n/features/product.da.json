@@ -1,0 +1,5 @@
+{
+  "piecesPerPackage": "Stk. pr. pakke",
+  "piecesPerPackageHint": "fx 5 kiwier i en 500 g pose",
+  "convertStockConfirm": "Omregn nuværende lager ({{from}} → {{to}} stk)?"
+}

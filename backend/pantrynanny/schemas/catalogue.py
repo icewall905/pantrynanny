@@ -91,6 +91,7 @@ class ProductOut(BaseModel):
     image_url: str | None
     package_size: Qty | None
     package_unit: str | None
+    pieces_per_package: Qty | None = None
     stock_unit: str
     min_stock: Qty | None
     ingredients: str | None
@@ -120,6 +121,7 @@ class ProductFields(BaseModel):
     default_location_id: UUID | None = None
     package_size: Qty | None = Field(default=None, ge=0, lt=10**9)
     package_unit: Unit | None = None
+    pieces_per_package: Qty | None = Field(default=None, gt=0, lt=10**9)
     stock_unit: Unit = "pcs"
     min_stock: Qty | None = Field(default=None, ge=0, lt=10**9)
     ingredients: str | None = Field(default=None, max_length=8000)
@@ -145,6 +147,7 @@ class ProductPatch(BaseModel):
     default_location_id: UUID | None = None
     package_size: Qty | None = Field(default=None, ge=0, lt=10**9)
     package_unit: Unit | None = None
+    pieces_per_package: Qty | None = Field(default=None, gt=0, lt=10**9)
     stock_unit: Unit | None = None
     min_stock: Qty | None = Field(default=None, ge=0, lt=10**9)
     ingredients: str | None = Field(default=None, max_length=8000)

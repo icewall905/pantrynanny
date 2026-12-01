@@ -1,12 +1,16 @@
 import { memo, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { CalendarPlus, FolderInput, LayoutList, Layers, Package, Plus, Search, ShoppingBasket, Trash2, Wand2, X } from 'lucide-react'
+import { CalendarPlus, FolderInput, Hash, LayoutList, Layers, LogOut, Package, Pencil, Plus, Search, ShoppingBasket, Trash2, Wand2, X } from 'lucide-react'
 import { useCategories, useInventory, useInvalidateStock, useLocations, type InventoryParams } from '../api/queries'
-import type { InventoryItem, Location } from '../api/types'
+import type { InventoryItem } from '../api/types'
 import { useSettings } from '../auth/AuthProvider'
 import { ExpiryBadge } from '../components/ExpiryBadge'
+import { CategoryHideMenu } from '../components/CategoryHideMenu'
 import { ManualAddSheet } from '../components/ManualAddSheet'
+import { ProductEditModal } from '../components/ProductEditModal'
+import { SetCountModal, type CountTarget } from '../components/SetCountModal'
+import { TakeOutModal } from '../components/TakeOutModal'
 import { useToast } from '../components/Toast'
 import { ProductThumb } from '../components/ProductThumb'
 import { QuantityStepper } from '../components/QuantityStepper'
@@ -15,6 +19,8 @@ import { Badge, Button, EmptyState, ErrorState, ListSkeleton, Menu, Modal, PageH
 import { useStockOps } from '../hooks/useStock'
 import { SearchField } from '../components/SearchField'
 import { cn } from '../lib/format'
+import { useHiddenCategories } from '../hooks/useHiddenCategories'
+import { filterHiddenCategories, groupInventory, INVENTORY_SORTS, type InventoryGroup } from '../lib/inventoryView'
 
 interface RowProps {
   item: InventoryItem
@@ -24,6 +30,9 @@ interface RowProps {
   onExpiry: (i: InventoryItem) => void
   onShop: (i: InventoryItem) => void
   onDelta: (i: InventoryItem, d: number) => void
+  onEdit: (i: InventoryItem) => void
+  onCount: (i: InventoryItem) => void
+  onTakeOut: (i: InventoryItem) => void
   allowNegative: boolean
   locationNames: string
 }
@@ -36,6 +45,9 @@ export const InventoryRow = memo(function InventoryRow({
   onExpiry,
   onShop,
   onDelta,
+  onEdit,
+  onCount,
+  onTakeOut,
   allowNegative,
   locationNames,
 }: RowProps) {
@@ -76,6 +88,9 @@ export const InventoryRow = memo(function InventoryRow({
       <Menu
         label={t('inventory.actions', { name: p.name })}
         items={[
+          { label: t('inventory.edit'), icon: <Pencil className="size-4" />, onClick: () => onEdit(item) },
+          { label: t('inventory.takeOut'), icon: <LogOut className="size-4" />, onClick: () => onTakeOut(item) },
+          { label: t('inventory.setCount'), icon: <Hash className="size-4" />, onClick: () => onCount(item) },
           { label: t('inventory.move'), icon: <FolderInput className="size-4" />, onClick: () => onMove(item) },
           { label: t('inventory.setExpiry'), icon: <CalendarPlus className="size-4" />, onClick: () => onExpiry(item) },
           { label: t('inventory.addToShopping'), icon: <ShoppingBasket className="size-4" />, onClick: () => onShop(item) },
@@ -92,7 +107,8 @@ export default function InventoryPage() {
   const [dq, setDq] = useState(sp.get('q') ?? '')
   const location_id = sp.get('location') ?? ''
   const category_id = sp.get('category') ?? ''
-  const sort = (sp.get('sort') ?? 'name') as NonNullable<InventoryParams['sort']>
+  const sortParam = sp.get('sort') as NonNullable<InventoryParams['sort']> | null
+  const sort = sortParam && INVENTORY_SORTS.includes(sortParam) ? sortParam : 'name'
   const lowOnly = sp.get('low') === '1'
   const grouped = sp.get('group') === '1'
   const setParam = (k: string, v: string) =>
@@ -115,10 +131,18 @@ export default function InventoryPage() {
   const [expiryItem, setExpiryItem] = useState<InventoryItem | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [manualAdd, setManualAdd] = useState(false)
+  const [editItem, setEditItem] = useState<InventoryItem | null>(null)
+  const [countTarget, setCountTarget] = useState<CountTarget | null>(null)
+  const [takeOutItem, setTakeOutItem] = useState<InventoryItem | null>(null)
+  const { hidden, toggle: toggleHidden, clear: showAll } = useHiddenCategories()
   const invalidateStock = useInvalidateStock()
   const toast = useToast()
 
-  const items = useMemo(() => (inv.data ?? []).filter((i) => !lowOnly || i.low_stock), [inv.data, lowOnly])
+  // a search (or an explicit category filter) still finds items in hidden categories
+  const { items, hiddenCount } = useMemo(
+    () => filterHiddenCategories((inv.data ?? []).filter((i) => !lowOnly || i.low_stock), hidden, !!dq || !!category_id),
+    [inv.data, lowOnly, hidden, dq, category_id],
+  )
   const locById = useMemo(() => new Map((locs.data ?? []).map((l) => [l.id, l])), [locs.data])
   const names = (i: InventoryItem) =>
     [...new Set(i.batches.filter((b) => b.quantity > 0).map((b) => locById.get(b.location_id)?.name))].filter(Boolean).join(', ')
@@ -140,23 +164,28 @@ export default function InventoryPage() {
     onExpiry: setExpiryItem,
     onShop: (i: InventoryItem) => addShop.mutate([i]),
     onDelta: (i: InventoryItem, d: number) => adjustBy.mutate({ productId: i.product.id, delta: d }),
+    onEdit: setEditItem,
+    onCount: (i: InventoryItem) => setCountTarget({ productId: i.product.id, current: i.total_quantity }),
+    onTakeOut: setTakeOutItem,
     allowNegative: allow_negative_stock,
     locationNames: names(item),
   })
 
-  const groups = useMemo(() => {
-    if (!grouped) return null
-    const out = new Map<string, { loc: Location | null; items: InventoryItem[] }>()
-    for (const it of items) {
-      const lids = [...new Set(it.batches.filter((b) => b.quantity > 0).map((b) => b.location_id))]
-      for (const lid of lids.length ? lids : ['']) {
-        const g = out.get(lid) ?? { loc: locById.get(lid) ?? null, items: [] }
-        g.items.push(it)
-        out.set(lid, g)
-      }
-    }
-    return [...out.values()].sort((a, b) => (a.loc?.sort_order ?? 999) - (b.loc?.sort_order ?? 999))
-  }, [grouped, items, locById])
+  const groups = useMemo(
+    () => (grouped ? groupInventory(items, sort, locs.data ?? [], cats.data ?? []) : null),
+    [grouped, items, sort, locs.data, cats.data],
+  )
+  const catById = useMemo(() => new Map((cats.data ?? []).map((c) => [c.id, c])), [cats.data])
+  const groupTitle = (g: InventoryGroup) =>
+    g.kind === 'spices'
+      ? t('inventory.spices')
+      : g.kind === 'location'
+        ? (locById.get(g.id!)?.name ?? t('inventory.noLocation'))
+        : g.kind === 'category'
+          ? (catById.get(g.id!)?.name ?? t('inventory.noCategory'))
+          : sort === 'category'
+            ? t('inventory.noCategory')
+            : t('inventory.noLocation')
 
   return (
     <>
@@ -209,12 +238,13 @@ export default function InventoryPage() {
             ))}
           </Select>
           <Select aria-label={t('inventory.sort')} className="w-auto!" value={sort} onChange={(e) => setParam('sort', e.target.value)}>
-            {(['name', 'quantity', 'expiry', 'updated'] as const).map((s) => (
+            {INVENTORY_SORTS.map((s) => (
               <option key={s} value={s}>
                 {t(`inventory.sort_${s}`)}
               </option>
             ))}
           </Select>
+          <CategoryHideMenu categories={cats.data ?? []} hidden={hidden} onToggle={toggleHidden} />
           <Button
             aria-pressed={lowOnly}
             variant={lowOnly ? 'primary' : 'secondary'}
@@ -228,6 +258,17 @@ export default function InventoryPage() {
           </Button>
         </div>
       </div>
+
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={showAll}
+          data-testid="inventory-hidden-chip"
+          className="mb-3 inline-flex min-h-9 items-center gap-1.5 rounded-full bg-honey-50 px-3 text-sm font-semibold text-honey-600 ring-1 ring-honey-400/30 hover:bg-honey-100"
+        >
+          {t('inventory.hiddenChip', { count: hiddenCount })}
+        </button>
+      )}
 
       {selected.size > 0 && (
         <div className="pn-pop sticky top-28 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-night p-2 pl-4 text-white shadow-lg lg:top-16">
@@ -260,9 +301,9 @@ export default function InventoryPage() {
       ) : groups ? (
         <div className="space-y-6">
           {groups.map((g) => (
-            <section key={g.loc?.id ?? 'none'}>
+            <section key={g.key}>
               <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-ink-500">
-                {g.loc?.name ?? t('inventory.noLocation')} <span className="font-normal">({g.items.length})</span>
+                {groupTitle(g)} <span className="font-normal">({g.items.length})</span>
               </h2>
               <ul className={cn('space-y-2')}>
                 {g.items.map((i) => (
@@ -287,6 +328,9 @@ export default function InventoryPage() {
           setSelected(new Set())
         }}
       />
+      <ProductEditModal product={editItem?.product ?? null} stockQuantity={editItem?.total_quantity ?? 0} onClose={() => setEditItem(null)} />
+      <SetCountModal target={countTarget} onClose={() => setCountTarget(null)} />
+      <TakeOutModal item={takeOutItem} onClose={() => setTakeOutItem(null)} />
       <ExpiryDialog item={expiryItem} onClose={() => setExpiryItem(null)} />
       <ManualAddSheet
         open={manualAdd}

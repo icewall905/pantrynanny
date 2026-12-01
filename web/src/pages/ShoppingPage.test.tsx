@@ -72,7 +72,8 @@ describe('ShoppingPage', () => {
   })
 
   it('keeps If-Match for quantity edits (debounced into one PATCH), omits it when only toggling checked', async () => {
-    const user = userEvent.setup()
+    // no inter-click delay: both taps must land inside the 400 ms debounce even on a loaded machine
+    const user = userEvent.setup({ delay: null })
     renderApp(<ShoppingPage />)
     await user.click(await screen.findByRole('button', { name: 'Flere Mælk' }))
     await user.click(screen.getByRole('button', { name: 'Flere Mælk' }))
