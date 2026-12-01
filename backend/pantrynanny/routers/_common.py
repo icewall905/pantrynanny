@@ -40,6 +40,8 @@ def item_out(view: StockView) -> InventoryItemOut:
         batches=view.batches,  # type: ignore[arg-type]
         next_expiry=view.next_expiry,
         low_stock=view.low_stock,
+        location_id=view.location_id,
+        group_last=view.group_last,
     )
 
 

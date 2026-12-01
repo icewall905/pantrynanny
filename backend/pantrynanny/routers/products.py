@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..db import get_session, get_sessionmaker
+from ..errors import AppError
 from ..schemas.catalogue import (
     BarcodeAddIn,
     BarcodeOut,
@@ -16,6 +17,7 @@ from ..schemas.catalogue import (
     Symbology,
 )
 from ..security import Principal, get_principal
+from ..services import inventory as inv_svc
 from ..services import products as svc
 from ._common import if_match_required
 
@@ -102,11 +104,25 @@ async def get_product(
 async def patch_product(
     product_id: uuid.UUID,
     body: ProductPatch,
+    convert_stock: bool = Query(
+        default=False,
+        description="If pieces_per_package changes, rescale stock (one undoable adjust).",
+    ),
     version: int = Depends(if_match_required),
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ):
+    old_per_pack = None
+    if convert_stock and "pieces_per_package" in body.model_fields_set:
+        before = await svc.get_product(session, principal.household_id, product_id, for_update=True)
+        old_per_pack = before.pieces_per_package
     p = await svc.patch_product(session, principal.household_id, product_id, body, version)
+    if convert_stock and "pieces_per_package" in body.model_fields_set:
+        try:
+            await inv_svc.convert_stock(session, principal, p, old_per_pack, p.pieces_per_package)
+        except inv_svc.OpRejected as exc:
+            await session.rollback()
+            raise AppError(422, exc.code, exc.message) from exc
     await session.commit()
     return svc.product_out(p)
 

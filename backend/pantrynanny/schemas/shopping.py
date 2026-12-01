@@ -24,6 +24,11 @@ class ShoppingItemOut(ORM):
     price: Qty | None = None
     offer_id: UUID | None = None
     offer_valid_until: datetime | None = None
+    # Normal-price estimate, only while `price` is unset; `line_total` = (price or estimate) x
+    # quantity for piece units, the price as-is for weights/volumes.
+    estimated_price: Qty | None = None
+    price_source: Literal["offer", "manual", "verified", "offers", "ai"] | None = None
+    line_total: Qty | None = None
     checked: bool
     checked_at: datetime | None
     source: str
@@ -56,6 +61,8 @@ class ShoppingPatch(BaseModel):
     # (store and price come from the offer unless also sent).
     offer_id: UUID | None = None
     checked: bool | None = None
+    # With `price`: also remember it as this item's verified normal price.
+    save_as_normal: bool = False
 
 
 class FromOffer(BaseModel):

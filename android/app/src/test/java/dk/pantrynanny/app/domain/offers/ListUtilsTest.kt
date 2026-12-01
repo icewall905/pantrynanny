@@ -160,4 +160,55 @@ class ListUtilsTest {
         assertTrue(searchOffers(offers, "kaffe", today = today).isEmpty())
         assertEquals(listOf(agurkRema, agurkNetto), searchOffers(offers, "cucumber", today = today))
     }
+
+    @Test fun estimateShownWhenNoPriceAndNoOffer() {
+        val e = enrich(ListItem("1", "Kaffe bønner", estimatedPrice = 25.0, priceSource = "ai", lineTotal = 50.0)).single()
+        assertNull(e.price)
+        assertEquals(25.0, e.estimate!!, 0.0)
+        assertEquals(50.0, e.lineTotal!!, 0.0)
+        assertFalse(e.verified)
+    }
+
+    @Test fun ownPriceBeatsEstimateAndVerifiedIsFlagged() {
+        val e = enrich(ListItem("1", "Brød", price = 20.0, priceSource = "verified", lineTotal = 40.0, estimatedPrice = 99.0)).single()
+        assertEquals(20.0, e.price!!, 0.0)
+        assertNull(e.estimate)
+        assertEquals(40.0, e.lineTotal!!, 0.0)
+        assertTrue(e.verified)
+    }
+
+    @Test fun localOfferPriceKeepsPrecedenceOverServerEstimate() {
+        val e = enrich(ListItem("1", "Agurk", offerId = "o1", estimatedPrice = 30.0, lineTotal = 30.0, priceSource = "ai")).single()
+        assertEquals(5.0, e.price!!, 0.0)
+        assertNull(e.estimate)
+        assertEquals(5.0, e.lineTotal!!, 0.0)
+    }
+
+    @Test fun lineTotalFallsBackToPrice() {
+        val e = enrich(ListItem("1", "Smør", price = 15.0)).single()
+        assertEquals(15.0, e.lineTotal!!, 0.0)
+    }
+
+    @Test fun totalsSumLineTotalsAndFlagEstimates() {
+        val exact = enrich(ListItem("1", "Brød", price = 20.0, lineTotal = 40.0), ListItem("2", "Smør", price = 15.0))
+        assertEquals(55.0 to false, sumTotals(exact))
+        val mixed = enrich(ListItem("1", "Brød", price = 20.0, lineTotal = 40.0), ListItem("2", "Kaffe bønner", estimatedPrice = 25.0, lineTotal = 25.0), ListItem("3", "Salt"))
+        assertEquals(65.0 to true, sumTotals(mixed))
+        val groups = groupEntries(mixed, GroupBy.None, SortBy.Az)
+        assertEquals(65.0, groups.single().sum, 0.0)
+        assertTrue(groups.single().estimated)
+    }
+
+    @Test fun priceFormatParseRoundTrips() {
+        for (v in listOf(1234.5, 25.0, 0.99, 1234567.25, 19.95)) {
+            val t = plainPrice(v)
+            assertFalse(t.contains('.'))
+            assertEquals(v, parsePrice(t)!!, 0.0)
+        }
+        assertEquals("1234,5", plainPrice(1234.5))
+        assertEquals("25", plainPrice(25.0))
+        assertEquals(1234.5, parsePrice("1234.5")!!, 0.0)
+        assertNull(parsePrice(""))
+        assertNull(parsePrice("0"))
+    }
 }

@@ -72,6 +72,10 @@ class InventoryItemOut(BaseModel):
     batches: list[BatchOut]
     next_expiry: date | None
     low_stock: bool
+    # Grouping hints for the inventory list: the location holding most of the stock (else the
+    # product's default location) and whether the product sits in the spices category.
+    location_id: UUID | None = None
+    group_last: bool = False
 
 
 class InventoryDetailOut(InventoryItemOut):
@@ -86,6 +90,9 @@ class SyncOp(BaseModel):
     product_id: UUID | None = None
     # Range/precision are checked per op in apply_op so one bad op cannot 422 the whole batch.
     quantity: Qty | None = Field(default=None, allow_inf_nan=False)
+    # add only: number of scanned packs; quantity = packs x product.pieces_per_package (or 1).
+    # An explicit quantity wins.
+    packs: Qty | None = Field(default=None, allow_inf_nan=False)
     location_id: UUID | None = None
     to_location_id: UUID | None = None
     expires_at: date | None = None

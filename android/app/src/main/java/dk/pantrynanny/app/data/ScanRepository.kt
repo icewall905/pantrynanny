@@ -36,7 +36,7 @@ class ScanRepository(private val db: AppDatabase) {
         return db.withTransaction {
             val pid = db.barcodeDao().productIdForCode(norm.code)
             val product = pid?.let { db.productDao().getWithQty(it) }?.takeIf { it.product.deletedAt == null }
-            enqueue(mode.apiType, raw, symbology, product, 1.0, locationId, onCacheMiss)
+            enqueue(mode.apiType, raw, symbology, product, 1.0, locationId, onCacheMiss, packs = mode == ScanMode.ADD)
         }
     }
 
@@ -48,10 +48,13 @@ class ScanRepository(private val db: AppDatabase) {
         db.withTransaction {
             for (h in db.historyDao().unlinkedByBarcode(raw)) {
                 var delta = 0.0
+                val packs = db.pendingOpDao().getByClientOpId(h.clientOpId)?.packs
                 if (!h.undone && (h.type == "add" || h.type == "remove")) {
                     val d = if (h.type == "remove") {
                         val avail = db.productDao().getWithQty(productId)?.displayQuantity ?: 0.0
                         QuantityMath.clampedRemoveDelta(h.quantity, avail)
+                    } else if (packs != null) {
+                        QuantityMath.packsDelta(packs, db.productDao().get(productId)?.piecesPerPackage)
                     } else {
                         QuantityMath.signedDelta(h.type, h.quantity)
                     }
@@ -80,7 +83,10 @@ class ScanRepository(private val db: AppDatabase) {
     ): ScanOutcome? = db.withTransaction {
         val product = productId?.let { db.productDao().getWithQty(it) }?.takeIf { it.product.deletedAt == null }
         if (product == null && barcode.isEmpty()) return@withTransaction null
-        enqueue(type, if (product == null) barcode else null, symbology, product, quantity, locationId, onCacheMiss)
+        enqueue(
+            type, if (product == null) barcode else null, symbology, product, quantity, locationId, onCacheMiss,
+            packs = type == "add" && barcode.isNotEmpty(),
+        )
     }
 
     /**
@@ -110,9 +116,12 @@ class ScanRepository(private val db: AppDatabase) {
         onCacheMiss: ((String) -> Unit)? = null,
         toLocationId: String? = null,
         expiresAt: String? = null,
+        /** Add by barcode: send [quantity] as packs; the server multiplies by pieces_per_package. */
+        packs: Boolean = false,
     ): ScanOutcome {
         val delta = when {
             product == null -> 0.0
+            packs && type == "add" -> QuantityMath.packsDelta(quantity, product.product.piecesPerPackage)
             type == "remove" -> QuantityMath.clampedRemoveDelta(quantity, product.displayQuantity)
             else -> QuantityMath.signedDelta(type, quantity)
         }
@@ -127,6 +136,7 @@ class ScanRepository(private val db: AppDatabase) {
                 symbology = symbology,
                 productId = product?.product?.id,
                 quantity = quantity,
+                packs = if (packs && type == "add") quantity else null,
                 locationId = locationId,
                 toLocationId = toLocationId,
                 expiresAt = expiresAt,

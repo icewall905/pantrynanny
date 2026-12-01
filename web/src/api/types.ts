@@ -72,6 +72,8 @@ export interface Product {
   package_unit: Unit | null
   stock_unit: Unit
   min_stock: number | null
+  /** pieces in one package (null = 1); a scan of the barcode adds this many */
+  pieces_per_package?: number | null
   ingredients: string | null
   allergens: string[]
   nutrition: Record<string, unknown> | null
@@ -106,6 +108,10 @@ export interface InventoryItem {
   product: Product
   total_quantity: number
   batches: StockBatch[]
+  /** primary location (most stock); null = none */
+  location_id?: UUID | null
+  /** spices and the like: listed last when grouped by storage */
+  group_last?: boolean
   next_expiry: ISODate | null
   low_stock: boolean
 }
@@ -150,6 +156,11 @@ export interface ShoppingItem {
   icon?: string | null
   /** expected price in kr (from a linked offer or typed) */
   price?: number | null
+  /** guess when `price` is null */
+  estimated_price?: number | null
+  price_source?: 'offer' | 'manual' | 'verified' | 'offers' | 'ai' | null
+  /** price (or estimate) x quantity for pieces/packages, else the price */
+  line_total?: number | null
   /** PantryNanny offer uuid (Offer.id) the item was added from / linked to */
   offer_id?: UUID | null
   /** the linked offer's last day, as a timestamptz (read with dayOf from lib/offers) */
@@ -188,7 +199,10 @@ export interface ClientOp {
   barcode?: string | null
   symbology?: string | null
   product_id?: UUID | null
-  quantity: number
+  /** pieces; left out when `packs` is sent */
+  quantity?: number
+  /** whole packages (server multiplies by the product's pieces_per_package) */
+  packs?: number
   location_id?: UUID | null
   to_location_id?: UUID | null
   expires_at?: ISODate | null

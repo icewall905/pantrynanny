@@ -455,6 +455,9 @@
     <string name="shop_empty_body">Tilføj noget nedenfor, eller find tilbud under Tilbud.</string>
     <string name="shop_nothing_title">Intet her</string>
     <string name="shop_nothing_body">Alt er afkrydset eller til en anden butik.</string>
+    <string name="shop_price">Pris</string>
+    <string name="shop_save_normal_price">Gem som normalpris</string>
+    <string name="shop_price_verified">Prisen er bekræftet</string>
     <string name="shop_name">Navn</string>
     <string name="shop_store">Butik</string>
     <string name="shop_icon">Ikon</string>
@@ -462,4 +465,25 @@
     <string name="shop_offers_now">På tilbud nu</string>
     <string name="shop_use">Brug</string>
     <!-- T6 shopping list (end) -->
+    <string name="field_pieces_per_package">Stk. pr. pakke</string>
+    <string name="convert_stock_title">Omregn nuværende lager?</string>
+    <string name="convert_stock_body">Lageret er talt i den gamle enhed. Omregn det til den nye, så antallet passer?</string>
+    <string name="convert_stock_yes">Omregn</string>
+    <string name="convert_stock_no">Lad stå</string>
+    <string name="inv_sort">Sortér</string>
+    <string name="inv_sort_storage">Opbevaring</string>
+    <string name="inv_sort_category">Kategori</string>
+    <string name="inv_sort_name">Navn</string>
+    <string name="inv_sort_expiry">Udløb</string>
+    <string name="inv_sort_low">Lav beholdning</string>
+    <string name="inv_spices">Krydderier</string>
+    <string name="inv_no_location">Uden placering</string>
+    <string name="inv_no_category">Uden kategori</string>
+    <string name="inv_hide_categories">Skjul kategorier</string>
+    <string name="inv_hidden_chip">%1$d skjult · Vis alle</string>
+    <string name="inv_edit">Rediger</string>
+    <string name="inv_take_out">Tag ud…</string>
+    <string name="inv_done">Færdig</string>
+    <string name="inv_more">Flere handlinger</string>
+    <string name="field_count">Antal</string>
 </resources>

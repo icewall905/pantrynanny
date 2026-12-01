@@ -53,6 +53,7 @@ Category   {id, name, icon, color, sort_order, deleted_at|null}
 Product    {id, version, name, brand, category_id|null, default_location_id|null,
             image_url|null,            # served via /api/media/... or null
             package_size|null, package_unit|null,   # contents of ONE package, e.g. 1, "l"
+            pieces_per_package|null,   # stock units in ONE scanned pack (5 kiwis in a 500 g bag); null = 1
             stock_unit,                # unit of inventory counting; default "pcs"
             min_stock|null,            # threshold in stock_unit
             ingredients|null, allergens: [str], nutrition: {..}|null, description|null,
@@ -90,7 +91,7 @@ Transaction types: `add, remove, adjust, move, undo`.
 | `GET /api/products?q=&status=&category_id=&limit=&offset=` | forgiving search (name, brand, alias, category name, barcode, unaccented + trigram) |
 | `POST /api/products` | manual creation (`barcodes: [raw]` optional) |
 | `GET /api/products/{id}` | |
-| `PATCH /api/products/{id}` | header `If-Match: <version>` required; 409 returns current Product. Every field edited here is added to `locked_fields` (provider refreshes never overwrite). |
+| `PATCH /api/products/{id}` | header `If-Match: <version>` required; 409 returns current Product. Every field edited here is added to `locked_fields` (provider refreshes never overwrite). `?convert_stock=true`: when `pieces_per_package` changes, every non-empty batch is multiplied by new/old (null = 1) in one `adjust` transaction (undoable). |
 | `DELETE /api/products/{id}` | soft delete |
 | `POST /api/products/{id}/barcodes {raw}` / `DELETE /api/products/{id}/barcodes/{code}` | |
 | `POST /api/products/{id}/photo` | multipart `file` (jpeg/png/webp ≤ 8 MB, re-encoded server-side to webp, EXIF stripped) |
@@ -273,7 +274,7 @@ format as `symbology` (op field / `?symbology=` query param) using the names
 5. Kiosk allowlist additionally includes `GET /api/auth/me`, `POST /api/auth/logout`, `GET /api/settings`, `GET /api/shopping/suggestions`, `GET /api/products`, `GET /api/products/{id}`.
 6. `GET /api/products` returns a plain JSON array.
 7. `PATCH /api/shopping/{id}` requires `If-Match` unless the body only toggles `checked`. Un-checking an item whose product already has an open item merges into it.
-8. `move` transactions record the positive moved quantity in `quantity_delta`; consumption statistics use `type in ('add','remove')` only.
+8. Add ops may send `packs` instead of `quantity`: quantity = packs × (`pieces_per_package` or 1); an explicit `quantity` wins. `move` transactions record the positive moved quantity in `quantity_delta`; consumption statistics use `type in ('add','remove')` only.
 9. Per-batch effects are stored in `stock_transaction_lines` so undo restores exactly the batches touched.
 10. `GET /api/inventory?location_id=` limits `total_quantity`/`batches` to that location; `low_stock` uses the overall total.
 11. `PN_TIMEZONE` (default `Europe/Copenhagen`) defines "today" for expiry. Deleting a product frees its barcodes. Deleting a location is refused (409) if it is the default or holds stock. Deactivating a user revokes all their sessions.
@@ -408,11 +409,20 @@ below), `price_per_kg` / `_l` / `_can` / `_item`, `ai_aisle`.
 | `POST /offers/refresh` | Admin: refresh now → `{count, fetchedAt}`. |
 | `POST /shopping/from-offer {offer_id}` | → `{status: "added"\|"exists", item}`. Name, store, price and end date come from the offer; an open item with the same offer, or the same name and store, counts as existing. |
 | `POST /shopping/remove-offer {offer_id}` | Removes open items linked to that offer. 204. |
+| `PUT /prices {name, product_id?, price}` | Saves the normal (non-offer) price of an item name as `verified` → `{name_key, price, source}`. `name` is normalised (case, spaces, a trailing "(Store - 12kr)" label dropped). `404` for an unknown `product_id`. |
+| `GET /prices` | The household's saved prices `[{name_key, price, source}]`, `source` = `verified` \| `offers` \| `ai`. |
 | `POST /meal-plan/combine {day, slot, refresh?, locale?}` | AI (feature `recipes`): turns the ≥ 2 recipes planned in one meal into one coordinated plan → `{title, total_minutes, ingredients[{name, amount, unit, dish}], timeline[{at_min, duration_min, step, dish}], tips[], cached, model}`. Cached per meal until its recipes, servings or locale change; `refresh: true` regenerates. `400 not_enough_recipes`, `503 ai_unavailable`, `502 ai_bad_response`. |
 
 Shopping items gain `icon`, `price`, `offer_id` and `offer_valid_until`. `PATCH /shopping/{id}` accepts `offer_id`:
 a uuid links the item to that offer in place (store and price filled from it unless sent too, 404 for an unknown
 offer); `null` clears the link.
+
+Shopping items also carry `estimated_price`, `price_source` and `line_total`. `estimated_price` is set only while
+`price` is null: a verified price, else the median of past offer prices for that name × 1.25 (cached), else an AI guess
+(feature `prices`, filled in the background, so it can be null on the first load). `price_source` is `offer`
+(price from a linked offer), `manual`, or the estimate's `verified` \| `offers` \| `ai`. `line_total` = (price or
+estimate) × quantity for unit null/`pcs`/`pkg`, the price as-is for weights and volumes, null without a price.
+`PATCH /shopping/{id}` accepts `save_as_normal: true` with `price` to also save it as the verified normal price.
 
 `GET /recipes` and `GET /recipes/suggest` are cached per household on the server and send an `ETag`; a matching
 `If-None-Match` gets `304`. Any change to recipes, products, aliases, stock, substitutes or household settings

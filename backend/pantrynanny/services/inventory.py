@@ -462,8 +462,11 @@ async def apply_op(
         raise OpRejected(
             "invalid_quantity", f"quantity must be within +/-{MAX_OP_QTY} with at most 3 decimals"
         )
+    packs = op.packs if op.type == "add" and qty is None else None
+    if packs is not None and (not packs.is_finite() or packs <= 0):
+        raise OpRejected("invalid_quantity", "packs must be greater than zero")
     if op.type in ("add", "remove", "move"):
-        if qty is None or qty <= 0:
+        if packs is None and (qty is None or qty <= 0):
             raise OpRejected("invalid_quantity", "quantity must be greater than zero")
     elif op.type == "adjust" and (qty is None or qty == 0):
         raise OpRejected("invalid_quantity", "adjust needs a non-zero signed quantity")
@@ -474,6 +477,13 @@ async def apply_op(
     existing = await _find_txn(session, hh, op.client_op_id)
     if existing:
         return await _duplicate_result(session, existing)
+    if packs is not None:
+        qty = (packs * (product.pieces_per_package or Decimal(1))).quantize(Decimal("0.001"))
+        if qty <= 0 or qty > MAX_OP_QTY:
+            raise OpRejected(
+                "invalid_quantity",
+                f"quantity must be within +/-{MAX_OP_QTY} with at most 3 decimals",
+            )
 
     settings = await get_household_settings(session, hh)
     allow_neg = settings.allow_negative_stock
@@ -581,6 +591,60 @@ async def apply_op(
         product=product,
         total_quantity=total,
     )
+
+
+async def convert_stock(
+    session: AsyncSession,
+    principal: Principal,
+    product: Product,
+    old_per_pack: Decimal | None,
+    new_per_pack: Decimal | None,
+) -> StockTransaction | None:
+    """Rescale every non-empty batch when ``pieces_per_package`` changes (one ``adjust`` txn).
+
+    Stock counted in packs (old) becomes pieces (new): qty x new/old. Undoable like any adjust.
+    Caller holds the product row lock and commits.
+    """
+    old = old_per_pack or Decimal(1)
+    new = new_per_pack or Decimal(1)
+    if old == new:
+        return None
+    batches = await _fifo_batches(session, product, None)
+    lines: list[tuple[StockBatch, Decimal]] = []
+    for b in batches:
+        scaled = (b.quantity * new / old).quantize(Decimal("0.001"))
+        if scaled > MAX_BATCH_QTY:
+            raise OpRejected("invalid_quantity", "Resulting stock quantity is too large")
+        d = scaled - b.quantity
+        if d == 0:
+            continue
+        b.quantity = scaled
+        lines.append((b, d))
+    if not lines:
+        return None
+    txn = StockTransaction(
+        household_id=product.household_id,
+        client_op_id=uuid.uuid4(),
+        type="adjust",
+        quantity_delta=sum((d for _, d in lines), ZERO),
+        product_id=product.id,
+        batch_id=lines[0][0].id,
+        location_id=lines[0][0].location_id,
+        user_id=principal.user_id,
+        session_id=principal.session_id,
+        device_name=principal.device_name,
+        reason=f"pieces per package {old.normalize():f} -> {new.normalize():f}",
+        occurred_at=datetime.now(UTC),
+        lines=[],
+    )
+    session.add(txn)
+    await session.flush()
+    for seq, (batch, d) in enumerate(lines):
+        session.add(
+            StockTransactionLine(transaction_id=txn.id, batch_id=batch.id, seq=seq, delta=d)
+        )
+    await session.flush()
+    return txn
 
 
 async def process_op(
@@ -825,6 +889,8 @@ class StockView:
     batches: list[StockBatch]
     next_expiry: date | None
     low_stock: bool
+    location_id: uuid.UUID | None = None  # primary location (most stock, else default)
+    group_last: bool = False  # spices category: listed after everything else when sorting
 
 
 async def batches_for(
@@ -863,6 +929,24 @@ def build_view(
     )
 
 
+SPICE_CATEGORY_NAMES = {"krydderier", "spices"}
+
+
+def _norm_name(name: str) -> str:
+    return name.strip().casefold()
+
+
+def _primary_location(view: StockView) -> uuid.UUID | None:
+    """Location holding most of the (shown) stock; the product's default location if none."""
+    per: dict[uuid.UUID, Decimal] = {}
+    for b in view.batches:
+        if b.quantity > 0:
+            per[b.location_id] = per.get(b.location_id, ZERO) + b.quantity
+    if per:
+        return max(per.items(), key=lambda kv: (kv[1], str(kv[0])))[0]
+    return view.product.default_location_id
+
+
 async def list_inventory(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -888,6 +972,25 @@ async def list_inventory(
     views = [build_view(p, batches[p.id], location_id) for p in products]
     if not include_empty:
         views = [v for v in views if any(b.quantity > 0 for b in v.batches)]
+    locs: dict[uuid.UUID, Location] = {}
+    cats: dict[uuid.UUID, Category] = {}
+    if views:
+        locs = {
+            loc.id: loc
+            for loc in (
+                await session.execute(select(Location).where(Location.household_id == household_id))
+            ).scalars()
+        }
+        cats = {
+            c.id: c
+            for c in (
+                await session.execute(select(Category).where(Category.household_id == household_id))
+            ).scalars()
+        }
+    for v in views:
+        v.location_id = _primary_location(v)
+        cat = cats.get(v.product.category_id) if v.product.category_id else None
+        v.group_last = cat is not None and _norm_name(cat.name) in SPICE_CATEGORY_NAMES
     if sort == "quantity":
         views.sort(key=lambda v: (-v.total, v.product.name.lower()))
     elif sort == "expiry":
@@ -899,6 +1002,32 @@ async def list_inventory(
             key=lambda v: max([v.product.updated_at, *[b.updated_at for b in v.batches]]),
             reverse=True,
         )
+    elif sort == "storage":
+
+        def storage_key(v: StockView) -> tuple:
+            loc = locs.get(v.location_id) if v.location_id else None
+            return (
+                v.group_last,
+                loc is None,
+                loc.sort_order if loc else 0,
+                loc.name.lower() if loc else "",
+                v.product.name.lower(),
+            )
+
+        views.sort(key=storage_key)
+    elif sort == "category":
+
+        def category_key(v: StockView) -> tuple:
+            cat = cats.get(v.product.category_id) if v.product.category_id else None
+            has_order = cat is not None and cat.sort_order is not None
+            return (
+                not has_order,
+                cat.sort_order if has_order and cat else 0,
+                cat.name.lower() if cat else "",
+                v.product.name.lower(),
+            )
+
+        views.sort(key=category_key)
     else:
         views.sort(key=lambda v: v.product.name.lower())
     return views

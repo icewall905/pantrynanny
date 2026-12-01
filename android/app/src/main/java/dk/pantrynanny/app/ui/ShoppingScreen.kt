@@ -104,6 +104,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.Checkbox
+import dk.pantrynanny.app.domain.offers.sumTotals
+import dk.pantrynanny.app.domain.offers.parsePrice
+import dk.pantrynanny.app.domain.offers.plainPrice
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -191,6 +196,7 @@ data class ShoppingData(val items: List<ShoppingItemDto>, val suggestions: List<
 private fun ShoppingItemDto.toListItem() = ShopListItem(
     id = id, name = name, store = store, price = price, offerId = offerId, icon = icon,
     checked = checked, createdAt = createdAt, offerValidUntil = offerValidUntil,
+    estimatedPrice = estimatedPrice, priceSource = priceSource, lineTotal = lineTotal,
 )
 
 /** Same item for duplicate detection: tag stripped, case and spacing ignored. */
@@ -375,7 +381,10 @@ class ShoppingViewModel(c: AppContainer) : RemoteVm<ShoppingData>(c) {
      * [shownStore] is the store the sheet started with (the item's own, its tag's or its offer's).
      * "Any store" on an item whose offer or tagged name implies a store is stored as "*".
      */
-    fun update(i: ShoppingItemDto, shownStore: String?, name: String, store: String?, icon: String?) {
+    fun update(
+        i: ShoppingItemDto, shownStore: String?, name: String, store: String?, icon: String?,
+        price: Double? = i.price, saveAsNormal: Boolean = false,
+    ) {
         val body = buildJsonObject {
             if (name.isNotBlank() && name != parseItemName(i.name).title) put("name", JsonPrimitive(name.trim()))
             if (store != shownStore) {
@@ -384,6 +393,8 @@ class ShoppingViewModel(c: AppContainer) : RemoteVm<ShoppingData>(c) {
                 put("store", value?.let { JsonPrimitive(it) } ?: JsonNull)
             }
             if (icon.orEmpty() != i.icon.orEmpty()) put("icon", icon?.let { JsonPrimitive(it) } ?: JsonNull)
+            if (price != i.price || (saveAsNormal && price != null)) put("price", price?.let { JsonPrimitive(it) } ?: JsonNull)
+            if (saveAsNormal && price != null) put("save_as_normal", JsonPrimitive(true))
         }
         if (body.isEmpty()) return
         perform({ c.api.patch("api/shopping/${i.id}", body, ShoppingItemDto.serializer(), ifMatch = i.version) })
@@ -540,7 +551,7 @@ fun ShoppingScreen(
     val groups = remember(visible, effectiveGroup, sort) { groupEntries(visible, effectiveGroup, sort) }
     val ticked = remember(entries, sort) { groupEntries(entries.filter { it.item.checked }, GroupBy.None, sort).flatMap { it.entries } }
     val openCount = visible.count { !it.item.checked }
-    val openSum = visible.sumOf { if (!it.item.checked) it.price ?: 0.0 else 0.0 }
+    val (openSum, openEstimated) = remember(visible) { sumTotals(visible.filter { !it.item.checked }) }
     val hidden = if (atStore != null) entries.count { !it.item.checked && it.store != null && it.store != atStore } else 0
     val storeOptions = remember(offerStores, entries) {
         val counts = LinkedHashMap<String, Int>()
@@ -681,6 +692,7 @@ fun ShoppingScreen(
                             item(key = "controls") {
                                 Controls(
                                     openSum = openSum,
+                                    openEstimated = openEstimated,
                                     atStore = atStore,
                                     groupBy = effectiveGroup,
                                     lang = lang,
@@ -767,7 +779,7 @@ fun ShoppingScreen(
             featured = editEntry.offer ?: editEntry.deal,
             lang = lang,
             onDismiss = { editing = null },
-            onSave = { name, store, icon -> vm.update(editDto, editEntry.store, name, store, icon) },
+            onSave = { name, store, icon, price, saveNormal -> vm.update(editDto, editEntry.store, name, store, icon, price, saveNormal) },
             onUse = { o -> vm.useOffer(editDto, o) },
             onDelete = { remove(editEntry) },
         )
@@ -857,6 +869,7 @@ private fun LowStockChips(suggestions: List<InventoryItemDto>, onAdd: (String) -
 @Composable
 private fun Controls(
     openSum: Double,
+    openEstimated: Boolean,
     atStore: String?,
     groupBy: GroupBy,
     lang: OfferLang,
@@ -868,7 +881,7 @@ private fun Controls(
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
         if (openSum > 0) {
             Text(
-                stringResource(R.string.shop_sum, formatKr(openSum)),
+                stringResource(R.string.shop_sum, (if (openEstimated) "~" else "") + formatKr(openSum)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -930,7 +943,7 @@ private fun Controls(
 
 @Composable
 private fun GroupHeader(group: Group, groupBy: GroupBy, atStore: String?, logos: Map<String, String>, lang: OfferLang) {
-    val total = if (group.sum > 0) "${formatKr(group.sum)} kr" else null
+    val total = if (group.sum > 0) "${if (group.estimated) "~" else ""}${formatKr(group.sum)} kr" else null
     val leading: (@Composable () -> Unit)? = when {
         groupBy == GroupBy.Store && !group.isAnyStore -> {
             { StoreBadge(group.key, Color(storeColor(group.key)), logo = logos[group.key], size = 24.dp) }
@@ -1014,7 +1027,7 @@ private fun ItemRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Supporting(entry, dto, showStore, atStore, logos, lang, onUseDeal = if (done) null else onUseDeal)
+                Supporting(entry, dto, showStore, atStore, logos, lang, onUseDeal = if (done) null else onUseDeal, onEditPrice = onEdit)
             }
             if (dto != null && !done) {
                 QuantityStepper(dto, onQuantity)
@@ -1038,11 +1051,12 @@ private fun Supporting(
     logos: Map<String, String>,
     lang: OfferLang,
     onUseDeal: ((Offer) -> Unit)?,
+    onEditPrice: () -> Unit,
 ) {
     val store = entry.store.takeIf { showStore }
     val note = dto?.note?.takeIf { it.isNotBlank() }
     val deal = entry.deal
-    if (store == null && entry.price == null && !entry.ended && !entry.endsSoon && deal == null && note == null) return
+    if (store == null && entry.price == null && entry.estimate == null && !entry.ended && !entry.endsSoon && deal == null && note == null) return
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1050,7 +1064,23 @@ private fun Supporting(
     ) {
         val style = MaterialTheme.typography.bodySmall
         if (store != null) StoreBadge(store, Color(storeColor(store)), logo = logos[store], size = 16.dp)
-        entry.price?.let { Text("${formatKr(it)} kr", style = style, fontWeight = FontWeight.SemiBold) }
+        if (entry.price != null) {
+            Row(Modifier.clickable(onClick = onEditPrice), verticalAlignment = Alignment.CenterVertically) {
+                Text("${formatKr(entry.price)} kr", style = style, fontWeight = FontWeight.SemiBold)
+                if (entry.verified) {
+                    Icon(
+                        Icons.Filled.Check, stringResource(R.string.shop_price_verified),
+                        Modifier.padding(start = 2.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        } else if (entry.estimate != null) {
+            Text(
+                "~${formatKr(entry.estimate)} kr", style = style,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                modifier = Modifier.clickable(onClick = onEditPrice),
+            )
+        }
         if (entry.ended) {
             Text(stringResource(R.string.shop_offer_ended), style = style, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
         } else if (entry.endsSoon) {
@@ -1253,13 +1283,18 @@ private fun EditSheet(
     featured: Offer?,
     lang: OfferLang,
     onDismiss: () -> Unit,
-    onSave: (name: String, store: String?, icon: String?) -> Unit,
+    onSave: (name: String, store: String?, icon: String?, price: Double?, saveAsNormal: Boolean) -> Unit,
     onUse: (Offer) -> Unit,
     onDelete: () -> Unit,
 ) {
     var title by remember(entry.item.id) { mutableStateOf(entry.title) }
     var store by remember(entry.item.id) { mutableStateOf(entry.store ?: "") }
     var icon by remember(entry.item.id) { mutableStateOf(entry.item.icon ?: "") }
+    val initialPriceText = remember(entry.item.id) { entry.item.price?.let { plainPrice(it) } ?: "" }
+    var priceText by remember(entry.item.id) { mutableStateOf(initialPriceText) }
+    var saveNormal by remember(entry.item.id) { mutableStateOf(false) }
+    // Untouched text keeps the exact stored price (no re-parse, no rounding, no needless PATCH).
+    val priceValue = if (priceText == initialPriceText) entry.item.price else parsePrice(priceText)
     val matches = remember(entry.title, store, featured) { matchesFor(entry.title, store.ifEmpty { null }) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -1269,7 +1304,7 @@ private fun EditSheet(
     }
 
     fun save() {
-        onSave(capitalize(title), store.ifEmpty { null }, icon.ifEmpty { null })
+        onSave(capitalize(title), store.ifEmpty { null }, icon.ifEmpty { null }, priceValue, saveNormal && priceValue != null)
         close()
     }
 
@@ -1291,6 +1326,27 @@ private fun EditSheet(
                         keyboardActions = KeyboardActions(onDone = { save() }),
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+            item(key = "price") {
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = { priceText = it.filter { c -> c.isDigit() || c == ',' || c == '.' } },
+                    label = { Text(stringResource(R.string.shop_price)) },
+                    placeholder = {
+                        (entry.price ?: entry.estimate)?.let { Text("${if (entry.price == null) "~" else ""}${formatKr(it)}") }
+                    },
+                    suffix = { Text("kr") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = priceValue != null) { saveNormal = !saveNormal },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = saveNormal && priceValue != null, onCheckedChange = { saveNormal = it }, enabled = priceValue != null)
+                    Text(stringResource(R.string.shop_save_normal_price))
                 }
             }
             item(key = "store") {

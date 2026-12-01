@@ -29,6 +29,12 @@ data class ListItem(
     val createdAt: String? = null,
     /** The linked offer's last day (ShoppingItemOut.offer_valid_until), for when the offer is gone from browse. */
     val offerValidUntil: String? = null,
+    /** Server estimate, set only while [price] is null. */
+    val estimatedPrice: Double? = null,
+    /** 'offer' | 'manual' | 'verified' | 'offers' | 'ai' | null. */
+    val priceSource: String? = null,
+    /** Server line total (price or estimate x quantity). */
+    val lineTotal: Double? = null,
 )
 
 // Offers in LifeHub add items as "Name (Store - 12.50kr)"; split that back into its parts.
@@ -55,6 +61,14 @@ fun parseItemName(raw: String?): ParsedName {
         tagged = true,
     )
 }
+
+/** Price as typed in an edit field: plain digits with a decimal comma, no grouping ("1234,5"). */
+fun plainPrice(value: Double): String =
+    java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString().replace('.', ',')
+
+/** Parses a typed price (comma or dot decimal); null when blank, invalid or not positive. */
+fun parsePrice(text: String): Double? =
+    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
 
 /** LifeHub's label for one-tap adds from offers (for matching items that came from LifeHub). */
 fun offerItemName(offer: Offer): String {
@@ -116,7 +130,13 @@ data class Entry(
     val endsSoon: Boolean,
     /** The linked offer's dates, when known. */
     val validity: Validity?,
+    /** Line total counted in sums: server line_total, else [price]; null = unknown. */
+    val lineTotal: Double? = null,
+    /** Set when [price] is null and the server's estimate is shown ("~25 kr"). */
+    val estimate: Double? = null,
 ) {
+    /** Price confirmed as a normal price ("verified"): shown with a check. */
+    val verified: Boolean get() = price != null && item.priceSource == "verified"
     val storeKey: String get() = store ?: ANY_STORE_KEY
     val validityLabel: ValidityLabel get() = validity?.label ?: ValidityLabel.None
 }
@@ -185,10 +205,17 @@ fun enrichItems(
         val v = offer?.validity(today) ?: item.offerValidUntil?.takeIf { item.offerId != null }?.let { validity(null, it, today) }
         // Browse only lists current and upcoming offers: a linked offer that is gone has ended.
         val vanished = v == null && item.offerId != null && linked == null && offers.isNotEmpty()
+        val price = item.price ?: parsed.price ?: offer?.price
+        val estimate = if (price == null) item.estimatedPrice else null
+        val lineTotal = when {
+            item.price != null -> item.lineTotal ?: item.price
+            price != null -> price // local offer / tag price: offer precedence over an estimate
+            else -> item.lineTotal ?: estimate
+        }
         Entry(
             item = item,
             title = parsed.title,
-            price = item.price ?: parsed.price ?: offer?.price,
+            price = price,
             store = store,
             offer = offer,
             deal = deal,
@@ -196,8 +223,22 @@ fun enrichItems(
             ended = vanished || v?.ended == true,
             endsSoon = v != null && v.endsSoon && v.live,
             validity = v,
+            lineTotal = lineTotal,
+            estimate = estimate,
         )
     }
+}
+
+/** Sum of the entries' line totals and whether any of them is only an estimate (show "~"). */
+fun sumTotals(entries: List<Entry>): Pair<Double, Boolean> {
+    var sum = 0.0
+    var estimated = false
+    for (e in entries) {
+        val t = e.lineTotal ?: continue
+        sum += t
+        if (e.price == null) estimated = true
+    }
+    return sum to estimated
 }
 
 /**
@@ -229,8 +270,10 @@ data class Group(
     val entries: List<Entry>,
     val open: Int,
     val total: Int,
-    /** Sum of known prices of the open entries. */
+    /** Sum of known line totals of the open entries. */
     val sum: Double,
+    /** The sum includes estimates. */
+    val estimated: Boolean = false,
 ) {
     val done: Int get() = total - open
     /** 0..1, ticked share of the group. */
@@ -265,7 +308,8 @@ fun groupEntries(entries: List<Entry>, groupBy: GroupBy, sort: SortBy): List<Gro
     val out = groups.map { (key, list) ->
         val open = list.filter { !it.item.checked }.sortedWith(cmp)
         val done = list.filter { it.item.checked }.sortedWith(cmp)
-        Group(key, open + done, open.size, list.size, open.sumOf { it.price ?: 0.0 })
+        val (sum, estimated) = sumTotals(open)
+        Group(key, open + done, open.size, list.size, sum, estimated)
     }
     return if (groupBy == GroupBy.Aisle) out.sortedBy { aisleRank(it.key) }
     else out.sortedWith(

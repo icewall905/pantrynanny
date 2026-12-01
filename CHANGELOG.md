@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-01 – shopping-list price estimates
+
+- Shopping items get `estimated_price`, `price_source` and `line_total`: verified price, else learned from past
+  offers (median × 1.25), else an AI guess (feature `prices`). `PUT /api/prices`, `GET /api/prices`,
+  `save_as_normal` on `PATCH /api/shopping/{id}`.
+- Products: `pieces_per_package` (stock units per scanned pack) with optional `?convert_stock=true`; `packs` on
+  add ops; inventory sorts `storage` and `category` with `location_id` / `group_last` hints.
+
 ## 2026-12-01 – agent-friendly inventory listing
 
 - MCP: `list_inventory` (whole pantry, compact rows, paged, category/location by name, `"none"` = uncategorised)

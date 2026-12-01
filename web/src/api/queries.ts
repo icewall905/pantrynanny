@@ -44,7 +44,7 @@ export interface InventoryParams {
   q?: string
   location_id?: string
   category_id?: string
-  sort?: 'name' | 'quantity' | 'expiry' | 'updated'
+  sort?: 'name' | 'quantity' | 'expiry' | 'updated' | 'storage' | 'category'
   include_empty?: boolean
 }
 

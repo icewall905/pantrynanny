@@ -7,6 +7,7 @@ import type { ShoppingItem } from '../../api/types'
 import { aisleRank, classifyAisle, iconAisle } from './aisles'
 import { offerValidity, todayDay, validity, type Day, type Validity, type ValidityLabel } from './dates'
 import { capitalize, daCollator, normalize } from './normalize'
+import { lineTotal, sumLines } from './prices'
 import type { IndexedOffer } from './search'
 
 /** Group key for items without a store. The UI shows it as "Any store" / "Alle butikker". */
@@ -17,7 +18,12 @@ export const ANY_STORE_VALUE = '*'
 
 /** What the matching needs of a shopping item; a full ShoppingItem fits. */
 export type ListItem = Pick<ShoppingItem, 'id' | 'name' | 'checked'> &
-  Partial<Pick<ShoppingItem, 'store' | 'price' | 'offer_id' | 'offer_valid_until' | 'icon' | 'created_at'>>
+  Partial<
+    Pick<
+      ShoppingItem,
+      'store' | 'price' | 'offer_id' | 'offer_valid_until' | 'icon' | 'created_at' | 'quantity' | 'unit' | 'estimated_price' | 'price_source' | 'line_total'
+    >
+  >
 
 // Offers in LifeHub add items as "Name (Store - 12.50kr)"; split that back into its parts.
 const OFFER_TAG = /^(.*?)\s*\(([^()]*?)\s*-\s*([\d.,]+)\s*kr\)\s*$/i
@@ -229,9 +235,21 @@ export interface Group<T extends ListItem = ListItem> {
   done: number
   /** 0..1, ticked share of the group. */
   progress: number
-  /** Sum of known prices of the open entries. */
+  /** Sum of the open entries' line totals (price or estimate x quantity). */
   sum: number
+  /** the sum includes estimated prices */
+  sumEstimated: boolean
   isAnyStore: boolean
+}
+
+/** Line total of one entry (null = no price at all). */
+export function entryLine<T extends ListItem>(e: Entry<T>) {
+  return lineTotal({ quantity: 1, unit: null, ...e.item }, e.price)
+}
+
+/** Sum of the entries' line totals, flagged when it contains estimates. */
+export function entriesTotal<T extends ListItem>(entries: readonly Entry<T>[]) {
+  return sumLines(entries.map(entryLine))
 }
 
 function sorter(sort: SortBy): (a: Entry, b: Entry) => number {
@@ -271,6 +289,7 @@ export function groupEntries<T extends ListItem>(
   const out: Group<T>[] = [...groups.entries()].map(([key, list]) => {
     const open = list.filter((e) => !e.item.checked).sort(cmp)
     const done = list.filter((e) => e.item.checked).sort(cmp)
+    const total = entriesTotal(open)
     return {
       key,
       entries: [...open, ...done],
@@ -278,7 +297,8 @@ export function groupEntries<T extends ListItem>(
       total: list.length,
       done: done.length,
       progress: list.length === 0 ? 0 : done.length / list.length,
-      sum: open.reduce((s, e) => s + (e.price ?? 0), 0),
+      sum: total.value,
+      sumEstimated: total.estimated,
       isAnyStore: groupBy === 'store' && key === ANY_STORE_KEY,
     }
   })

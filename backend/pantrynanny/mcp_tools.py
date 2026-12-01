@@ -58,7 +58,7 @@ class ListInventoryArgs(_Args):
     )
     location: str | None = Field(default=None, max_length=60, description="Location name")
     query: str | None = Field(default=None, max_length=100, description="Name/brand search")
-    sort: str = Field(default="name", pattern="^(name|quantity|expiry|updated)$")
+    sort: str = Field(default="name", pattern="^(name|quantity|expiry|updated|storage|category)$")
     offset: int = Field(default=0, ge=0, le=100_000)
     limit: int = Field(default=100, ge=1, le=200)
 

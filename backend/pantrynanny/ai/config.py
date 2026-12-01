@@ -16,7 +16,7 @@ from ..models import AppSetting
 
 SETTINGS_KEY = "ai"
 REFRESH_S = 10.0
-FEATURES = ("chat", "recipes", "photo")
+FEATURES = ("chat", "recipes", "photo", "prices")
 
 
 @dataclass(frozen=True)

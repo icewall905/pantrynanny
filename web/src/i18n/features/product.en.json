@@ -1,0 +1,5 @@
+{
+  "piecesPerPackage": "Pieces per package",
+  "piecesPerPackageHint": "e.g. 5 kiwis in a 500 g bag",
+  "convertStockConfirm": "Convert current stock ({{from}} → {{to}} pcs)?"
+}

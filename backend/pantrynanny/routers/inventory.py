@@ -49,7 +49,7 @@ async def list_inventory(
     location_id: uuid.UUID | None = None,
     category_id: uuid.UUID | None = None,
     q: str | None = Query(default=None, max_length=200),
-    sort: Literal["name", "quantity", "expiry", "updated"] = "name",
+    sort: Literal["name", "quantity", "expiry", "updated", "storage", "category"] = "name",
     include_empty: bool = False,
     limit: int | None = Query(default=None, ge=1, le=500),
     offset: int = Query(default=0, ge=0),

@@ -41,6 +41,21 @@ object QuantityMath {
     fun clampedRemoveDelta(requested: Double, available: Double): Double =
         -minOf(requested, maxOf(available, 0.0))
 
+    /** Optimistic delta of scanning [packs] packs of a product holding [piecesPerPackage] pieces (null = 1). */
+    fun packsDelta(packs: Double, piecesPerPackage: Double?): Double =
+        packs * (piecesPerPackage?.takeIf { it > 0 } ?: 1.0)
+
+    /**
+     * Signed "adjust" delta for a typed count, or null when nothing should be queued: the text is unchanged
+     * from [initialText] (never reverse stock changes made meanwhile), invalid, or already equals [current].
+     */
+    fun countAdjustDelta(initialText: String, text: String, current: Double): Double? {
+        if (text.trim() == initialText.trim()) return null
+        val target = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && it.isFinite() } ?: return null
+        val delta = Math.round((target - current) * 1000) / 1000.0
+        return if (kotlin.math.abs(delta) > EPSILON) delta else null
+    }
+
     fun displayQuantity(serverTotal: Double, pendingDeltas: Iterable<Double>): Double =
         serverTotal + pendingDeltas.sum()
 

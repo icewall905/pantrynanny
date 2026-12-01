@@ -220,6 +220,8 @@ class Product(Base):
     )
     package_size: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     package_unit: Mapped[str | None] = mapped_column(String(8))
+    # How many stock units one scanned pack holds (e.g. 5 kiwis in a 500 g bag); None means 1.
+    pieces_per_package: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     stock_unit: Mapped[str] = mapped_column(String(8), default="pcs", server_default="pcs")
     min_stock: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     ingredients: Mapped[str | None] = mapped_column(Text)
@@ -413,6 +415,43 @@ class ShoppingItem(Base):
             ),
         ),
         Index("ix_shopping_household", "household_id"),
+    )
+
+
+class ItemPrice(Base):
+    """Normal (non-offer) price for a shopping item name: verified by the user, learned from
+    past offers, or estimated by the AI. One row per household and normalised name."""
+
+    __tablename__ = "item_prices"
+    id: Mapped[uuid.UUID] = _pk()
+    household_id: Mapped[uuid.UUID] = _fk("households.id", ondelete="CASCADE")
+    name_key: Mapped[str] = mapped_column(Text)
+    product_id: Mapped[uuid.UUID | None] = _fk("products.id", nullable=True, ondelete="SET NULL")
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    per: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(16))  # verified | offers | ai
+    updated_at: Mapped[datetime] = _ts()
+
+    __table_args__ = (
+        UniqueConstraint("household_id", "name_key", name="uq_item_prices_name"),
+        CheckConstraint("source IN ('verified', 'offers', 'ai')", name="source"),
+    )
+
+
+class OfferPriceSeen(Base):
+    """Every offer price seen on a LifeHub sync, kept after the offer itself expires."""
+
+    __tablename__ = "offer_price_seen"
+    id: Mapped[uuid.UUID] = _pk()
+    name_key: Mapped[str] = mapped_column(Text)
+    store: Mapped[str] = mapped_column(Text)
+    source_id: Mapped[str] = mapped_column(Text)
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    seen_at: Mapped[datetime] = _ts()
+
+    __table_args__ = (
+        UniqueConstraint("store", "source_id", name="uq_offer_price_seen_offer"),
+        Index("ix_offer_price_seen_name", "name_key"),
     )
 
 

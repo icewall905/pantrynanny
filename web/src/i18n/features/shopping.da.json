@@ -47,5 +47,13 @@
   "nothingTitle": "Alt er i kurven",
   "nothingBody": "Godt handlet! Læg varerne på lager eller ryd kurven.",
   "emptyBody": "Skriv en vare ovenfor – eller find noget på tilbud.",
-  "browseOffers": "Se ugens tilbud"
+  "browseOffers": "Se ugens tilbud",
+  "sumEstimated": "~{{sum}} kr i alt (med skøn)",
+  "priceLabel": "Pris (kr)",
+  "priceInvalid": "Skriv en pris, fx 12,50",
+  "saveAsNormal": "Gem som normalpris",
+  "editPrice": "Ret prisen på {{name}}",
+  "editEstimate": "Skønnet pris {{price}} kr på {{name}} – tryk for at rette",
+  "verified": "Gemt normalpris",
+  "estimateHint": "Skøn: ~{{price}} kr"
 }

@@ -85,6 +85,10 @@ data class AppSettings(
     val shoppingSort: String = "Aisle",
     /** "Shopping at" store; null = all stores. */
     val shoppingAtStore: String? = null,
+    /** Inventory order: "storage", "category", "name", "expiry" or "low" (per device). */
+    val inventorySort: String = "storage",
+    /** Category ids hidden from the inventory list (per device). */
+    val hiddenCategoryIds: Set<String> = emptySet(),
 ) {
     val effectiveRearmMs: Int
         get() = (rearmMsOverride ?: serverRearmMs)
@@ -120,6 +124,8 @@ class SettingsStore(private val context: Context) {
         val shoppingGroupBy = stringPreferencesKey("shopping_group_by")
         val shoppingSort = stringPreferencesKey("shopping_sort")
         val shoppingAtStore = stringPreferencesKey("shopping_at_store")
+        val inventorySort = stringPreferencesKey("inventory_sort")
+        val hiddenCategories = stringSetPreferencesKey("inventory_hidden_categories")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -149,6 +155,8 @@ class SettingsStore(private val context: Context) {
             shoppingGroupBy = p[Keys.shoppingGroupBy] ?: "Store",
             shoppingSort = p[Keys.shoppingSort] ?: "Aisle",
             shoppingAtStore = p[Keys.shoppingAtStore],
+            inventorySort = p[Keys.inventorySort] ?: "storage",
+            hiddenCategoryIds = p[Keys.hiddenCategories].orEmpty(),
         )
     }
 
@@ -231,6 +239,13 @@ class SettingsStore(private val context: Context) {
     suspend fun setOffersSelectedStores(stores: Set<String>) = context.dataStore.edit { it[Keys.offersStores] = stores }
     suspend fun setShoppingGroupBy(groupBy: String) = context.dataStore.edit { it[Keys.shoppingGroupBy] = groupBy }
     suspend fun setShoppingSort(sort: String) = context.dataStore.edit { it[Keys.shoppingSort] = sort }
+    suspend fun setInventorySort(sort: String) = context.dataStore.edit { it[Keys.inventorySort] = sort }
+    /** Read-modify-write inside one datastore transaction, so quick toggles never overwrite each other. */
+    suspend fun updateHiddenCategoryIds(transform: (Set<String>) -> Set<String>) = context.dataStore.edit {
+        it[Keys.hiddenCategories] = transform(it[Keys.hiddenCategories].orEmpty())
+    }
+
+    suspend fun setHiddenCategoryIds(ids: Set<String>) = context.dataStore.edit { it[Keys.hiddenCategories] = ids }
     suspend fun setShoppingAtStore(store: String?) = context.dataStore.edit {
         if (store.isNullOrBlank()) it.remove(Keys.shoppingAtStore) else it[Keys.shoppingAtStore] = store
     }

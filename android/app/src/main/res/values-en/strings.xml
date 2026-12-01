@@ -455,6 +455,9 @@
     <string name="shop_empty_body">Add something below, or pick deals in Offers.</string>
     <string name="shop_nothing_title">Nothing here</string>
     <string name="shop_nothing_body">Everything is ticked or for another store.</string>
+    <string name="shop_price">Price</string>
+    <string name="shop_save_normal_price">Save as normal price</string>
+    <string name="shop_price_verified">Price verified</string>
     <string name="shop_name">Name</string>
     <string name="shop_store">Store</string>
     <string name="shop_icon">Icon</string>
@@ -462,4 +465,25 @@
     <string name="shop_offers_now">On offer now</string>
     <string name="shop_use">Use</string>
     <!-- T6 shopping list (end) -->
+    <string name="field_pieces_per_package">Pieces per package</string>
+    <string name="convert_stock_title">Convert current stock?</string>
+    <string name="convert_stock_body">Stock is counted in the old unit. Convert it to the new one so the amount stays right?</string>
+    <string name="convert_stock_yes">Convert</string>
+    <string name="convert_stock_no">Leave as is</string>
+    <string name="inv_sort">Sort</string>
+    <string name="inv_sort_storage">Storage</string>
+    <string name="inv_sort_category">Category</string>
+    <string name="inv_sort_name">Name</string>
+    <string name="inv_sort_expiry">Expiry</string>
+    <string name="inv_sort_low">Low stock</string>
+    <string name="inv_spices">Spices</string>
+    <string name="inv_no_location">No location</string>
+    <string name="inv_no_category">No category</string>
+    <string name="inv_hide_categories">Hide categories</string>
+    <string name="inv_hidden_chip">%1$d hidden · Show all</string>
+    <string name="inv_edit">Edit</string>
+    <string name="inv_take_out">Take out…</string>
+    <string name="inv_done">Done</string>
+    <string name="inv_more">More actions</string>
+    <string name="field_count">Quantity</string>
 </resources>

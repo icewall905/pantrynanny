@@ -11,6 +11,7 @@ const GROUP_ICONS = { store: Store, aisle: LayoutList, none: List } as const
 /** "Shopping at" button, hidden-items link, group segmented control and the sort menu. */
 export function ListControls({
   openSum,
+  openEstimated = false,
   atStore,
   groupBy,
   sort,
@@ -21,6 +22,8 @@ export function ListControls({
   onShowAll,
 }: {
   openSum: number
+  /** the sum includes estimated prices */
+  openEstimated?: boolean
   atStore: string | null
   groupBy: GroupBy
   sort: SortBy
@@ -74,7 +77,9 @@ export function ListControls({
         </div>
         <SortMenu sort={sort} onSort={onSort} />
       </div>
-      {openSum > 0 && <p className="px-1 text-sm text-ink-500">{t('shopping.sum', { sum: formatKr(openSum) })}</p>}
+      {openSum > 0 && (
+        <p className="px-1 text-sm text-ink-500">{t(openEstimated ? 'shopping.sumEstimated' : 'shopping.sum', { sum: formatKr(openSum) })}</p>
+      )}
     </div>
   )
 }

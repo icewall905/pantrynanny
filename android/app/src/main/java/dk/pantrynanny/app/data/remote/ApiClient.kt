@@ -109,10 +109,11 @@ class ApiClient(
     }
 
     /** PATCH with If-Match. On 409 the caller finds the current Product in [ApiResult.HttpError.body]. */
-    suspend fun patchProduct(id: String, version: Int, fields: JsonObject): ApiResult<ProductDto> =
+    suspend fun patchProduct(id: String, version: Int, fields: JsonObject, convertStock: Boolean = false): ApiResult<ProductDto> =
         send(
             "PATCH", "api/products/$id",
             body = fields.toString(),
+            query = if (convertStock) mapOf("convert_stock" to "true") else emptyMap(),
             headers = mapOf("If-Match" to version.toString()),
             serializer = ProductDto.serializer(),
         )

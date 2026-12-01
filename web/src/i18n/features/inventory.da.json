@@ -1,0 +1,17 @@
+{
+  "sort_storage": "Opbevaring",
+  "sort_category": "Kategori",
+  "grouped": "Grupperet",
+  "hideCategories": "Skjul kategorier",
+  "hiddenChip": "{{count}} skjult · Vis alle",
+  "spices": "Krydderier",
+  "noCategory": "Uden kategori",
+  "edit": "Rediger",
+  "takeOut": "Tag ud…",
+  "setCount": "Sæt antal",
+  "takeOutTitle": "Tag ud: {{name}}",
+  "takeOutAction": "Tag ud",
+  "takeOutAmount": "Hvor meget?",
+  "takeOutInvalid": "Skriv et antal større end 0 og højst {{max}}",
+  "inStock": "På lager: {{qty}}"
+}
