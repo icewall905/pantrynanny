@@ -424,6 +424,14 @@ Shopping items also carry `estimated_price`, `price_source` and `line_total`. `e
 estimate) × quantity for unit null/`pcs`/`pkg`, the price as-is for weights and volumes, null without a price.
 `PATCH /shopping/{id}` accepts `save_as_normal: true` with `price` to also save it as the verified normal price.
 
+Sale prices: items carry `price_is_sale` (the price is an offer price — set by `from-offer`, by linking an offer, or
+by a client sending `price_is_sale: true` with `price`, as the shopping bridge does for LifeHub's "(Store - 12kr)"
+labels) and `sale_ended`. A sale price without an offer link is linked to the current offer with the same name and
+store (on write and after every offer refresh) to learn its end date. `sale_ended` = its end date has passed, or it
+has no offer and no end date. Then `price` is left as stored but no longer counts: `estimated_price`,
+`price_source` and `line_total` are filled as if `price` were null. A `price` sent without `price_is_sale` is the
+user's own: not a sale, and it unlinks the offer. `price_source: "offer"` = a current sale price.
+
 `GET /recipes` and `GET /recipes/suggest` are cached per household on the server and send an `ETag`; a matching
 `If-None-Match` gets `304`. Any change to recipes, products, aliases, stock, substitutes or household settings
 invalidates the cache.

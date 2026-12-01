@@ -183,9 +183,12 @@ async def estimates_for(
     session: AsyncSession, household_id: uuid.UUID, items: Iterable[ShoppingItem]
 ) -> dict[uuid.UUID, tuple[Decimal, str]]:
     """Estimated normal price per item id (items with their own price are skipped)."""
+    from .shopping import sale_ended, today_start
+
+    today = today_start()
     by_key: dict[str, list[uuid.UUID]] = {}
     for it in items:
-        if it.price is None:
+        if it.price is None or sale_ended(it, today):
             by_key.setdefault(name_key(it.name), []).append(it.id)
     by_key.pop("", None)
     if not by_key:
@@ -250,19 +253,23 @@ async def decorate(
     """Serialise items with estimated_price / price_source / line_total (one estimates call).
     Names without any estimate are queued for the AI when ``app`` is given."""
     from ..schemas.shopping import ShoppingItemOut
+    from .shopping import sale_ended, today_start
 
     est = await estimates_for(session, household_id, items)
+    today = today_start()
     out: list[ShoppingItemOut] = []
     missing: list[str] = []
     for it in items:
         o = ShoppingItemOut.model_validate(it)
-        if it.price is not None:
-            o.price_source = "offer" if it.offer_id else "manual"
+        o.sale_ended = sale_ended(it, today)
+        own = it.price if it.price is not None and not o.sale_ended else None
+        if own is not None:
+            o.price_source = "offer" if it.price_is_sale else "manual"
         elif it.id in est:
             o.estimated_price, o.price_source = est[it.id]
         elif not it.checked and name_key(it.name):
             missing.append(it.name)
-        o.line_total = _line_total(it, it.price if it.price is not None else o.estimated_price)
+        o.line_total = _line_total(it, own if own is not None else o.estimated_price)
         out.append(o)
     if missing and app is not None:
         queue_ai_estimates(app, household_id, missing)

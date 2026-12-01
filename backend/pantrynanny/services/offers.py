@@ -225,6 +225,10 @@ async def refresh_from_lifehub(
     if values:
         gone.append(Offer.fetched_at < now)
     await session.execute(delete(Offer).where(or_(*gone)))
+    # Sale-priced list items without an offer (LifeHub labels) learn their offer's end date.
+    from .shopping import link_sale_prices
+
+    await link_sale_prices(session)
 
     freshness = browse.get("freshness")
     meta = {

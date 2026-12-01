@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-01 – sale prices end with their offer
+
+- Shopping items get `price_is_sale` and `sale_ended` (migration 0018; existing prices with a store or an offer
+  become sale prices). Sale prices link to the current offer by name + store to learn its end date; once the sale
+  is over the item is priced by its normal-price estimate (web and Android show the old price struck through).
+  The shopping bridge flags LifeHub offer labels as sale prices. MCP `needs_price` includes ended sales.
+
 ## 2026-12-01 – paged shopping list for agents
 
 - MCP/assistant `get_shopping_list` takes `offset`/`limit` (max 100) and returns `next_offset`; lists longer than

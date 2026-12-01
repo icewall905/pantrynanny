@@ -1,10 +1,10 @@
 """Shared shopping list."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +13,7 @@ from ..models import Product, ShoppingItem
 from ..schemas.common import MAX_OP_QTY
 from ..schemas.shopping import ShoppingCreate, ShoppingPatch
 from .inventory import StockView, list_inventory
-from .prices import norm_text, set_verified
+from .prices import name_key, norm_text, set_verified
 from .products import _assert_refs, get_product
 
 MAX_ITEM_QTY = Decimal(MAX_OP_QTY)
@@ -102,12 +102,15 @@ async def add_item(
         store=(body.store or "").strip() or None,
         icon=(body.icon or "").strip() or None,
         price=body.price,
+        price_is_sale=body.price_is_sale and body.price is not None,
         source="manual",
     )
     try:
         async with session.begin_nested():
             session.add(item)
             await session.flush()
+            if item.price_is_sale:
+                await link_sale_prices(session, household_id, [item])
     except IntegrityError:
         merged = await merge()
         if merged is None:
@@ -155,6 +158,11 @@ async def patch_item(
                     setattr(item, field, getattr(body, field))
             if "store" in sent:
                 item.store = (body.store or "").strip() or None
+            if "price" in sent:
+                # A price typed by the user is not a sale price; the bridge flags LifeHub's.
+                item.price_is_sale = body.price_is_sale and body.price is not None
+                if not item.price_is_sale:
+                    item.offer_id, item.offer_valid_until = None, None
             if "icon" in sent:
                 item.icon = (body.icon or "").strip() or None
             if offer is not None:
@@ -164,12 +172,19 @@ async def patch_item(
                     item.store = offer.store_name.strip()[:60] or None
                 if "price" not in sent:
                     item.price = offer.price
+                item.price_is_sale = item.price is not None
             elif "offer_id" in sent:
                 item.offer_id = None
                 item.offer_valid_until = None
             if "checked" in sent and body.checked is not None and body.checked != item.checked:
                 item.checked = body.checked
                 item.checked_at = datetime.now(UTC) if body.checked else None
+            if (
+                item.price_is_sale
+                and item.offer_id is None
+                and ("price" in sent or "name" in sent or "store" in sent)
+            ):
+                await link_sale_prices(session, household_id, [item])
             item.version += 1
             item.updated_at = datetime.now(UTC)
             await session.flush()
@@ -215,6 +230,77 @@ def _offer_key(name: str | None, store: str | None) -> tuple[str, str]:
     return norm_text(name), norm_text(store)
 
 
+def today_start() -> datetime:
+    """Local midnight today. Offer end dates are local dates (midnight of the last valid day)."""
+    from zoneinfo import ZoneInfo
+
+    from ..config import get_settings
+
+    tz = ZoneInfo(get_settings().timezone)
+    return datetime.combine(datetime.now(tz).date(), time(), tz)
+
+
+def sale_ended(item: ShoppingItem, today: datetime | None = None) -> bool:
+    """A sale price whose offer is over: its last day was before today, or it is linked to no
+    current offer and has no end date (LifeHub's label for an offer that is gone)."""
+    if not item.price_is_sale or item.price is None:
+        return False
+    if item.offer_valid_until is not None:
+        return item.offer_valid_until < (today or today_start())
+    return item.offer_id is None
+
+
+async def link_sale_prices(
+    session: AsyncSession,
+    household_id: uuid.UUID | None = None,
+    items: list[ShoppingItem] | None = None,
+) -> int:
+    """Link open sale-priced items that have no offer to the current offer with the same name and
+    store, so they learn its end date. ``items`` limits the check; else every open such item (of
+    one household, or all). Returns how many were linked."""
+    from ..models import Offer
+
+    if items is None:
+        stmt = select(ShoppingItem).where(
+            ShoppingItem.price_is_sale.is_(True),
+            ShoppingItem.offer_id.is_(None),
+            ShoppingItem.offer_valid_until.is_(None),
+            ShoppingItem.checked.is_(False),
+            ShoppingItem.deleted_at.is_(None),
+        )
+        if household_id is not None:
+            stmt = stmt.where(ShoppingItem.household_id == household_id)
+        items = list((await session.execute(stmt)).scalars().all())
+    items = [i for i in items if i.price_is_sale and i.offer_id is None and i.store]
+    if not items:
+        return 0
+    stores = {norm_text(i.store) for i in items}
+    rows = await session.execute(
+        select(Offer.id, Offer.product_name, Offer.store_name, Offer.validity_end).where(
+            # SQL side of norm_text (case, outer and repeated spaces)
+            func.lower(func.regexp_replace(func.trim(Offer.store_name), r"\s+", " ", "g")).in_(
+                stores
+            ),
+            or_(Offer.validity_end.is_(None), Offer.validity_end >= today_start()),
+        )
+    )
+    never = datetime.max.replace(tzinfo=UTC)
+    offers: dict[tuple[str, str], tuple[uuid.UUID, datetime | None]] = {}
+    for oid, name, store, end in rows.all():
+        k = (name_key(name), norm_text(store))
+        cur = offers.get(k)
+        # several offers with one name: keep the one that runs longest
+        if cur is None or (end or never) > (cur[1] or never):
+            offers[k] = (oid, end)
+    linked = 0
+    for it in items:
+        hit = offers.get((name_key(it.name), norm_text(it.store)))
+        if hit is not None:
+            it.offer_id, it.offer_valid_until = hit
+            linked += 1
+    return linked
+
+
 async def add_from_offer(
     session: AsyncSession, household_id: uuid.UUID, offer_id: uuid.UUID
 ) -> tuple[ShoppingItem, bool]:
@@ -248,6 +334,7 @@ async def add_from_offer(
         quantity=Decimal(1),
         store=offer.store_name.strip()[:60] or None,
         price=offer.price,
+        price_is_sale=offer.price is not None,
         icon=aisle_emoji(offer.aisle),
         offer_id=offer.id,
         offer_valid_until=offer.validity_end,

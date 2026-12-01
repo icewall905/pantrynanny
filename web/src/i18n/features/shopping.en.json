@@ -32,6 +32,7 @@
   "dealHint": "On offer at {{store}} {{price}} kr",
   "dealHere": "On offer here {{price}} kr",
   "useDeal": "Link {{name}} to the offer at {{store}} for {{price}} kr",
+  "saleEnded": "The sale has ended",
   "offerEnded": "Offer has ended",
   "deleteItem": "Delete {{name}}",
   "deleted": "{{name}} deleted",

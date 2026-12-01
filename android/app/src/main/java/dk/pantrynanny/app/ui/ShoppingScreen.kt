@@ -109,6 +109,8 @@ import androidx.compose.material3.Checkbox
 import dk.pantrynanny.app.domain.offers.sumTotals
 import dk.pantrynanny.app.domain.offers.parsePrice
 import dk.pantrynanny.app.domain.offers.plainPrice
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -197,6 +199,7 @@ private fun ShoppingItemDto.toListItem() = ShopListItem(
     id = id, name = name, store = store, price = price, offerId = offerId, icon = icon,
     checked = checked, createdAt = createdAt, offerValidUntil = offerValidUntil,
     estimatedPrice = estimatedPrice, priceSource = priceSource, lineTotal = lineTotal,
+    saleEnded = saleEnded,
 )
 
 /** Same item for duplicate detection: tag stripped, case and spacing ignored. */
@@ -437,7 +440,7 @@ class ShoppingViewModel(c: AppContainer) : RemoteVm<ShoppingData>(c) {
                 i.note?.let { put("note", JsonPrimitive(it)) }
                 i.store?.let { put("store", JsonPrimitive(it)) }
                 i.icon?.let { put("icon", JsonPrimitive(it)) }
-                i.price?.let { put("price", JsonPrimitive(it)) }
+                if (!i.saleEnded) i.price?.let { put("price", JsonPrimitive(it)) }
             }
             c.api.post("api/shopping", body, ShoppingItemDto.serializer())
         }) { created ->
@@ -449,7 +452,7 @@ class ShoppingViewModel(c: AppContainer) : RemoteVm<ShoppingData>(c) {
                     put("offer_id", JsonPrimitive(i.offerId))
                     // keep the item's own store and price, not the offer's
                     put("store", i.store?.let { JsonPrimitive(it) } ?: JsonNull)
-                    put("price", i.price?.let { JsonPrimitive(it) } ?: JsonNull)
+                    put("price", i.price?.takeIf { !i.saleEnded }?.let { JsonPrimitive(it) } ?: JsonNull)
                 }
                 if (i.checked) put("checked", JsonPrimitive(true))
             }
@@ -1056,7 +1059,7 @@ private fun Supporting(
     val store = entry.store.takeIf { showStore }
     val note = dto?.note?.takeIf { it.isNotBlank() }
     val deal = entry.deal
-    if (store == null && entry.price == null && entry.estimate == null && !entry.ended && !entry.endsSoon && deal == null && note == null) return
+    if (store == null && entry.price == null && entry.estimate == null && entry.endedPrice == null && !entry.ended && !entry.endsSoon && deal == null && note == null) return
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1074,8 +1077,17 @@ private fun Supporting(
                     )
                 }
             }
-        } else if (entry.estimate != null) {
-            Text(
+        } else if (entry.estimate != null || entry.endedPrice != null) {
+            if (entry.endedPrice != null) {
+                val endedDesc = stringResource(R.string.shop_sale_expired)
+                Text(
+                    "${formatKr(entry.endedPrice)} kr", style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    textDecoration = TextDecoration.LineThrough,
+                    modifier = Modifier.semantics { contentDescription = endedDesc },
+                )
+            }
+            if (entry.estimate != null) Text(
                 "~${formatKr(entry.estimate)} kr", style = style,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 modifier = Modifier.clickable(onClick = onEditPrice),
@@ -1290,11 +1302,11 @@ private fun EditSheet(
     var title by remember(entry.item.id) { mutableStateOf(entry.title) }
     var store by remember(entry.item.id) { mutableStateOf(entry.store ?: "") }
     var icon by remember(entry.item.id) { mutableStateOf(entry.item.icon ?: "") }
-    val initialPriceText = remember(entry.item.id) { entry.item.price?.let { plainPrice(it) } ?: "" }
+    val initialPriceText = remember(entry.item.id) { entry.item.price?.takeIf { !entry.item.saleEnded }?.let { plainPrice(it) } ?: "" }
     var priceText by remember(entry.item.id) { mutableStateOf(initialPriceText) }
     var saveNormal by remember(entry.item.id) { mutableStateOf(false) }
     // Untouched text keeps the exact stored price (no re-parse, no rounding, no needless PATCH).
-    val priceValue = if (priceText == initialPriceText) entry.item.price else parsePrice(priceText)
+    val priceValue = if (priceText == initialPriceText) entry.item.price.takeIf { !entry.item.saleEnded } else parsePrice(priceText)
     val matches = remember(entry.title, store, featured) { matchesFor(entry.title, store.ifEmpty { null }) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()

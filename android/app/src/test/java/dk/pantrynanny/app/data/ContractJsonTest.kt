@@ -269,4 +269,19 @@ class ContractJsonTest {
         assertEquals(51.0, i.lineTotal!!, 0.0)
         assertNull(i.price)
     }
+
+    @Test
+    fun shoppingItemSaleFlags() {
+        val ended = AppJson.decodeFromString(
+            dk.pantrynanny.app.data.remote.ShoppingItemDto.serializer(),
+            """{"id":"s1","name":"Kaffe","price":10,"price_is_sale":true,"sale_ended":true,"estimated_price":25,"price_source":"ai"}""",
+        )
+        assertTrue(ended.priceIsSale)
+        assertTrue(ended.saleEnded)
+        val old = AppJson.decodeFromString(
+            dk.pantrynanny.app.data.remote.ShoppingItemDto.serializer(), """{"id":"s2","name":"Kaffe"}""",
+        )
+        assertFalse(old.priceIsSale)
+        assertFalse(old.saleEnded)
+    }
 }

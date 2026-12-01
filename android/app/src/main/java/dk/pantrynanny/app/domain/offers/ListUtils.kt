@@ -35,6 +35,8 @@ data class ListItem(
     val priceSource: String? = null,
     /** Server line total (price or estimate x quantity). */
     val lineTotal: Double? = null,
+    /** [price] is an old sale price whose offer is over; treated as if there were no price. */
+    val saleEnded: Boolean = false,
 )
 
 // Offers in LifeHub add items as "Name (Store - 12.50kr)"; split that back into its parts.
@@ -134,6 +136,8 @@ data class Entry(
     val lineTotal: Double? = null,
     /** Set when [price] is null and the server's estimate is shown ("~25 kr"). */
     val estimate: Double? = null,
+    /** The stale sale price of an item whose sale ended (shown struck through), else null. */
+    val endedPrice: Double? = null,
 ) {
     /** Price confirmed as a normal price ("verified"): shown with a check. */
     val verified: Boolean get() = price != null && item.priceSource == "verified"
@@ -205,10 +209,11 @@ fun enrichItems(
         val v = offer?.validity(today) ?: item.offerValidUntil?.takeIf { item.offerId != null }?.let { validity(null, it, today) }
         // Browse only lists current and upcoming offers: a linked offer that is gone has ended.
         val vanished = v == null && item.offerId != null && linked == null && offers.isNotEmpty()
-        val price = item.price ?: parsed.price ?: offer?.price
+        val ownPrice = if (item.saleEnded) null else item.price
+        val price = ownPrice ?: (if (item.saleEnded) null else parsed.price) ?: offer?.price
         val estimate = if (price == null) item.estimatedPrice else null
         val lineTotal = when {
-            item.price != null -> item.lineTotal ?: item.price
+            ownPrice != null -> item.lineTotal ?: item.price
             price != null -> price // local offer / tag price: offer precedence over an estimate
             else -> item.lineTotal ?: estimate
         }
@@ -225,6 +230,7 @@ fun enrichItems(
             validity = v,
             lineTotal = lineTotal,
             estimate = estimate,
+            endedPrice = if (item.saleEnded) item.price else null,
         )
     }
 }

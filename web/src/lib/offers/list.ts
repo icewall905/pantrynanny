@@ -21,7 +21,7 @@ export type ListItem = Pick<ShoppingItem, 'id' | 'name' | 'checked'> &
   Partial<
     Pick<
       ShoppingItem,
-      'store' | 'price' | 'offer_id' | 'offer_valid_until' | 'icon' | 'created_at' | 'quantity' | 'unit' | 'estimated_price' | 'price_source' | 'line_total'
+      'store' | 'price' | 'offer_id' | 'offer_valid_until' | 'icon' | 'created_at' | 'quantity' | 'unit' | 'estimated_price' | 'price_source' | 'line_total' | 'price_is_sale' | 'sale_ended'
     >
   >
 
@@ -71,6 +71,8 @@ export interface Entry<T extends ListItem = ListItem> {
   title: string
   /** Item price, else the tag's, else the linked offer's. */
   price: number | null
+  /** The ended sale price (shown struck through), else null. */
+  oldSalePrice: number | null
   /** null = any store. */
   store: string | null
   /** store ?? ANY_STORE_KEY */
@@ -170,6 +172,7 @@ export function enrichItems<T extends ListItem>(
         : (item.store?.trim() ? item.store : null) ||
           parsed.store ||
           (offer?.store_name.trim() ? offer.store_name : null)
+    const saleEnded = item.sale_ended === true
     const deal = !offer && !store && offers.length > 0 ? index.findDeal(parsed.title, atStore) : null
     const aisle = iconAisle(item.icon) ?? classifyAisle(parsed.title, offer?.ai_aisle)
     const v = offer
@@ -182,7 +185,8 @@ export function enrichItems<T extends ListItem>(
     return {
       item,
       title: parsed.title,
-      price: item.price ?? parsed.price ?? offer?.price ?? null,
+      price: saleEnded ? null : (item.price ?? parsed.price ?? offer?.price ?? null),
+      oldSalePrice: saleEnded ? (item.price ?? null) : null,
       store,
       storeKey: store ?? ANY_STORE_KEY,
       offer,

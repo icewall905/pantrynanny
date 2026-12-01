@@ -211,4 +211,26 @@ class ListUtilsTest {
         assertNull(parsePrice(""))
         assertNull(parsePrice("0"))
     }
+
+    @Test fun endedSalePriceIsIgnoredForTheEstimate() {
+        val e = enrich(
+            ListItem("1", "Bacon (Netto - 10kr)", store = "Netto", price = 10.0, estimatedPrice = 25.0, priceSource = "ai", lineTotal = 50.0, saleEnded = true),
+        ).single()
+        assertNull(e.price)
+        assertEquals(25.0, e.estimate!!, 0.0)
+        assertEquals(50.0, e.lineTotal!!, 0.0)
+        assertEquals(10.0, e.endedPrice!!, 0.0)
+        assertFalse(e.verified)
+        assertTrue(sumTotals(listOf(e)).second)
+    }
+
+    @Test fun activeSaleKeepsOfferPrice() {
+        val e = enrich(
+            ListItem("1", "MADVÆRKET Skyr naturel", store = "Lidl", price = 12.5, offerId = "o3", priceSource = "offer", lineTotal = 12.5),
+        ).single()
+        assertEquals(12.5, e.price!!, 0.0)
+        assertNull(e.estimate)
+        assertNull(e.endedPrice)
+        assertEquals(12.5, e.lineTotal!!, 0.0)
+    }
 }
