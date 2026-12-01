@@ -1,7 +1,8 @@
 """MCP server for outside agents: Streamable HTTP, stateless, JSON responses (no SSE).
 
 Authenticate with ``Authorization: Bearer <device token>`` from ``POST /api/auth/token``. A
-read-scope token may call every tool except the ones that write (``set_recipe_tags``).
+read-scope token may call every tool except the ones that write (``set_recipe_tags``,
+``set_price_estimate``).
 """
 
 import json

@@ -158,7 +158,7 @@ export interface ShoppingItem {
   price?: number | null
   /** guess when `price` is null */
   estimated_price?: number | null
-  price_source?: 'offer' | 'manual' | 'verified' | 'offers' | 'ai' | null
+  price_source?: 'offer' | 'manual' | 'verified' | 'web' | 'offers' | 'ai' | null
   /** price (or estimate) x quantity for pieces/packages, else the price */
   line_total?: number | null
   /** PantryNanny offer uuid (Offer.id) the item was added from / linked to */

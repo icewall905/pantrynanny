@@ -410,7 +410,7 @@ below), `price_per_kg` / `_l` / `_can` / `_item`, `ai_aisle`.
 | `POST /shopping/from-offer {offer_id}` | → `{status: "added"\|"exists", item}`. Name, store, price and end date come from the offer; an open item with the same offer, or the same name and store, counts as existing. |
 | `POST /shopping/remove-offer {offer_id}` | Removes open items linked to that offer. 204. |
 | `PUT /prices {name, product_id?, price}` | Saves the normal (non-offer) price of an item name as `verified` → `{name_key, price, source}`. `name` is normalised (case, spaces, a trailing "(Store - 12kr)" label dropped). `404` for an unknown `product_id`. |
-| `GET /prices` | The household's saved prices `[{name_key, price, source}]`, `source` = `verified` \| `offers` \| `ai`. |
+| `GET /prices` | The household's saved prices `[{name_key, price, source}]`, `source` = `verified` \| `web` \| `offers` \| `ai`. |
 | `POST /meal-plan/combine {day, slot, refresh?, locale?}` | AI (feature `recipes`): turns the ≥ 2 recipes planned in one meal into one coordinated plan → `{title, total_minutes, ingredients[{name, amount, unit, dish}], timeline[{at_min, duration_min, step, dish}], tips[], cached, model}`. Cached per meal until its recipes, servings or locale change; `refresh: true` regenerates. `400 not_enough_recipes`, `503 ai_unavailable`, `502 ai_bad_response`. |
 
 Shopping items gain `icon`, `price`, `offer_id` and `offer_valid_until`. `PATCH /shopping/{id}` accepts `offer_id`:
@@ -418,9 +418,9 @@ a uuid links the item to that offer in place (store and price filled from it unl
 offer); `null` clears the link.
 
 Shopping items also carry `estimated_price`, `price_source` and `line_total`. `estimated_price` is set only while
-`price` is null: a verified price, else the median of past offer prices for that name × 1.25 (cached), else an AI guess
+`price` is null: a verified price, else a price an agent found on supermarket sites (`web`, MCP `set_price_estimate`), else the median of past offer prices for that name × 1.25 (cached), else an AI guess
 (feature `prices`, filled in the background, so it can be null on the first load). `price_source` is `offer`
-(price from a linked offer), `manual`, or the estimate's `verified` \| `offers` \| `ai`. `line_total` = (price or
+(price from a linked offer), `manual`, or the estimate's `verified` \| `web` \| `offers` \| `ai`. `line_total` = (price or
 estimate) × quantity for unit null/`pcs`/`pkg`, the price as-is for weights and volumes, null without a price.
 `PATCH /shopping/{id}` accepts `save_as_normal: true` with `price` to also save it as the verified normal price.
 

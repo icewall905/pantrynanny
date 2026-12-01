@@ -1,4 +1,5 @@
-"""Normal-price estimates for shopping items: verified > learned from offers > AI guess."""
+"""Normal-price estimates for shopping items: verified > found on the web by an agent >
+learned from offers > AI guess."""
 
 import asyncio
 import re
@@ -87,24 +88,29 @@ async def _upsert(
     household_id: uuid.UUID,
     rows: list[dict[str, Any]],
     *,
-    keep_verified: bool,
+    protect: tuple[str, ...],
 ) -> None:
+    """Insert or update; existing rows whose source is in ``protect`` are left alone."""
     if not rows:
         return
     # Fixed key order so concurrent upserts for one household cannot deadlock.
     rows = sorted(rows, key=lambda r: r["name_key"])
     stmt = insert(ItemPrice).values(
-        [{"household_id": household_id, "updated_at": datetime.now(UTC), **r} for r in rows]
+        [
+            {"household_id": household_id, "updated_at": datetime.now(UTC), "per": None, **r}
+            for r in rows
+        ]
     )
     stmt = stmt.on_conflict_do_update(
         index_elements=["household_id", "name_key"],
         set_={
             "price": stmt.excluded.price,
+            "per": stmt.excluded.per,
             "source": stmt.excluded.source,
             "product_id": stmt.excluded.product_id,
             "updated_at": stmt.excluded.updated_at,
         },
-        where=(ItemPrice.source != "verified") if keep_verified else None,
+        where=ItemPrice.source.not_in(protect) if protect else None,
     )
     await session.execute(stmt)
 
@@ -128,9 +134,42 @@ async def set_verified(
                 "source": "verified",
             }
         ],
-        keep_verified=False,
+        protect=(),
     )
     return key
+
+
+async def set_web_price(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    name: str,
+    price: Decimal,
+    per: str | None = None,
+) -> ItemPrice | None:
+    """Save a normal price an agent found on supermarket sites (source ``web``). Never replaces
+    a user-verified price. Returns the row now stored for that name (None for an empty name)."""
+    key = name_key(name)
+    if not key:
+        return None
+    await _upsert(
+        session,
+        household_id,
+        [
+            {
+                "name_key": key,
+                "product_id": None,
+                "price": _money(price),
+                "per": per,
+                "source": "web",
+            }
+        ],
+        protect=("verified",),
+    )
+    return await session.scalar(
+        select(ItemPrice)
+        .where(ItemPrice.household_id == household_id, ItemPrice.name_key == key)
+        .execution_options(populate_existing=True)
+    )
 
 
 async def list_prices(session: AsyncSession, household_id: uuid.UUID) -> list[ItemPrice]:
@@ -165,7 +204,7 @@ async def estimates_for(
         .all()
     }
     found: dict[str, tuple[Decimal, str]] = {
-        k: (r.price, "verified") for k, r in existing.items() if r.source == "verified"
+        k: (r.price, r.source) for k, r in existing.items() if r.source in ("verified", "web")
     }
     rest = [k for k in keys if k not in found]
     if rest:
@@ -187,7 +226,7 @@ async def estimates_for(
                 learned.append(
                     {"name_key": k, "product_id": None, "price": price, "source": "offers"}
                 )
-        await _upsert(session, household_id, learned, keep_verified=True)
+        await _upsert(session, household_id, learned, protect=("verified", "web"))
         for k, r in existing.items():
             if k not in found and r.source in ("offers", "ai"):
                 found[k] = (r.price, r.source)
@@ -320,7 +359,7 @@ async def run_ai_estimates(
                     {"name_key": k, "product_id": None, "price": p, "source": "ai"}
                     for k, p in got.items()
                 ],
-                keep_verified=True,
+                protect=("verified", "web"),
             )
             await session.commit()
         stored = len(got)
