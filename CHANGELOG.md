@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-01 – agent-friendly inventory listing
+
+- MCP: `list_inventory` (whole pantry, compact rows, paged, category/location by name, `"none"` = uncategorised)
+  and `list_categories_and_locations`.
+- `GET /api/inventory` takes optional `limit`/`offset` and returns the total in `X-Total-Count`.
+
 ## 2026-12-01 – MCP server for agents
 
 - `POST /api/mcp` ([docs/mcp.md](docs/mcp.md)): agents read stock, expiring food, the shopping list, the

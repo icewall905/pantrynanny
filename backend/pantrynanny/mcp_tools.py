@@ -22,6 +22,7 @@ from .errors import AppError
 from .models import Recipe
 from .schemas.recipes import _labels
 from .services import recipes as recipe_svc
+from .services.inventory import list_inventory as inventory_views
 
 MAX_RECIPE_CHARS = 40_000
 MAX_TAGS = 20
@@ -49,6 +50,17 @@ class ListRecipesArgs(_Args):
     category: str | None = Field(default=None, max_length=40, description="Only this category")
     offset: int = Field(default=0, ge=0, le=100_000)
     limit: int = Field(default=50, ge=1, le=100)
+
+
+class ListInventoryArgs(_Args):
+    category: str | None = Field(
+        default=None, max_length=60, description='Category name, or "none" for uncategorised'
+    )
+    location: str | None = Field(default=None, max_length=60, description="Location name")
+    query: str | None = Field(default=None, max_length=100, description="Name/brand search")
+    sort: str = Field(default="name", pattern="^(name|quantity|expiry|updated)$")
+    offset: int = Field(default=0, ge=0, le=100_000)
+    limit: int = Field(default=100, ge=1, le=200)
 
 
 class RecipeIdArgs(_Args):
@@ -103,6 +115,58 @@ async def list_recipes(ctx: McpContext, a: ListRecipesArgs) -> str:
                 }
                 for r in page
             ],
+        },
+    )
+
+
+def _pick(names: dict[uuid.UUID, str], want: str, what: str) -> set[uuid.UUID]:
+    w = ai_tools.norm(want)
+    hit = {i for i, n in names.items() if ai_tools.norm(n) == w} or {
+        i for i, n in names.items() if w in ai_tools.norm(n)
+    }
+    if not hit:
+        valid = ", ".join(sorted(clean(n, 40) for n in names.values()))
+        raise ToolError(f"Unknown {what} {clean(want, 60)!r}. Valid: {valid}")
+    return hit
+
+
+async def list_inventory(ctx: McpContext, a: ListInventoryArgs) -> str:
+    """Everything in stock, compact and paged (one row per product)."""
+    t = ctx.tool
+    locs, cats = await ai_tools._names(t)
+    views = await inventory_views(t.session, t.household_id, q=a.query, sort=a.sort)
+    if a.category is not None:
+        if ai_tools.norm(a.category) in ("none", "null", "uncategorised", "uncategorized", "-"):
+            views = [v for v in views if v.product.category_id not in cats]
+        else:
+            ids = _pick(cats, a.category, "category")
+            views = [v for v in views if v.product.category_id in ids]
+    if a.location is not None:
+        ids = _pick(locs, a.location, "location")
+        views = [
+            v for v in views if any(b.quantity > 0 and b.location_id in ids for b in v.batches)
+        ]
+    page = views[a.offset : a.offset + a.limit]
+    items = [ai_tools._item(v, locs, cats, t.today) for v in page]
+    return _wrap(
+        "list_inventory",
+        {
+            "total": len(views),
+            "offset": a.offset,
+            "returned": len(items),
+            "next_offset": a.offset + len(items) if a.offset + len(items) < len(views) else None,
+            "items": items,
+        },
+    )
+
+
+async def list_categories_and_locations(ctx: McpContext, a: NoArgs) -> str:
+    locs, cats = await ai_tools._names(ctx.tool)
+    return _wrap(
+        "list_categories_and_locations",
+        {
+            "categories": sorted(clean(n, 40) for n in cats.values()),
+            "locations": sorted(clean(n, 40) for n in locs.values()),
         },
     )
 
@@ -174,6 +238,21 @@ TOOLS: dict[str, McpTool] = {
     t.name: t
     for t in (
         *(_from_assistant(t) for n, t in ai_tools.TOOLS.items() if not n.startswith("propose_")),
+        McpTool(
+            "list_inventory",
+            "Everything in stock, one compact row per product (name, quantity, unit, quantity "
+            "per location, category, next expiry), paged with offset/limit (max 200). Filter by "
+            'category or location NAME (category "none" = uncategorised) and/or a search query. '
+            "Use this to see the whole pantry; follow next_offset until it is null.",
+            ListInventoryArgs,
+            list_inventory,
+        ),
+        McpTool(
+            "list_categories_and_locations",
+            "The household's product category names and storage location names.",
+            NoArgs,
+            list_categories_and_locations,
+        ),
         McpTool(
             "list_recipes",
             "List saved recipes (id, title, servings, tags, categories), title order, paged "

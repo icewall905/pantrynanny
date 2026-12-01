@@ -144,3 +144,38 @@ async def test_read_token_cannot_write(env):
 async def test_assistant_tools(env):
     res, err = await call(env, env.member, "get_shopping_list")
     assert not err and "items" in res
+
+
+async def test_list_inventory_compact_paged(env):
+    milk = await env.product("Mælk", category_id=env.categories["Mejeri"])
+    rice = await env.product("Ris", category_id=env.categories["Kolonial"])
+    loose = await env.product("Løs ting")
+    for p in (milk, rice, loose):
+        await env.ops(env.op("add", quantity=2, product_id=p["id"]))
+
+    page, err = await call(env, env.member, "list_inventory", {"limit": 2})
+    assert not err and page["total"] == 3 and page["returned"] == 2 and page["next_offset"] == 2
+    assert {"name", "quantity", "unit", "locations"} <= set(page["items"][0])
+    page, _ = await call(env, env.member, "list_inventory", {"offset": 2})
+    assert page["returned"] == 1 and page["next_offset"] is None
+
+    page, _ = await call(env, env.member, "list_inventory", {"category": "kolonial"})
+    assert [i["name"] for i in page["items"]] == ["Ris"]
+    page, _ = await call(env, env.member, "list_inventory", {"category": "none"})
+    assert [i["name"] for i in page["items"]] == ["Løs ting"]
+    res, err = await call(env, env.member, "list_inventory", {"category": "nope"})
+    assert err and "Valid:" in res["error"] and "Kolonial" in res["error"]
+
+    names, err = await call(env, env.member, "list_categories_and_locations")
+    assert not err and "Mejeri" in names["categories"] and names["locations"]
+
+
+async def test_rest_inventory_paging(env):
+    for n in ("A", "B", "C"):
+        p = await env.product(n)
+        await env.ops(env.op("add", product_id=p["id"]))
+    r = await env.client.get("/api/inventory", params={"limit": 2, "offset": 1}, headers=env.member)
+    assert r.status_code == 200 and r.headers["X-Total-Count"] == "3"
+    assert [i["product"]["name"] for i in r.json()] == ["B", "C"]
+    r = await env.client.get("/api/inventory", headers=env.member)
+    assert len(r.json()) == 3

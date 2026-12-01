@@ -45,11 +45,14 @@ def op_result_out(r: svc.OpResult) -> OpResultOut:
 
 @router.get("/inventory", response_model=list[InventoryItemOut])
 async def list_inventory(
+    response: Response,
     location_id: uuid.UUID | None = None,
     category_id: uuid.UUID | None = None,
     q: str | None = Query(default=None, max_length=200),
     sort: Literal["name", "quantity", "expiry", "updated"] = "name",
     include_empty: bool = False,
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ):
@@ -62,6 +65,9 @@ async def list_inventory(
         sort=sort,
         include_empty=include_empty,
     )
+    response.headers["X-Total-Count"] = str(len(views))
+    if limit is not None or offset:
+        views = views[offset : offset + limit if limit is not None else None]
     return [item_out(v) for v in views]
 
 

@@ -115,6 +115,7 @@ Transaction types: `add, remove, adjust, move, undo`.
 | `GET/PATCH /api/admin/providers` | enable/disable providers, keys stored server-side, never returned (masked) |
 | `GET /api/media/{path}` | served by nginx in production from uploads dir |
 | `GET /api/ha/summary` | read-only Home Assistant-friendly summary (bearer token) |
+| `GET /api/inventory?limit=&offset=` | optional paging (limit 1–500); total in `X-Total-Count` |
 | `POST /api/mcp` | MCP server for AI agents (bearer token; read tokens may POST here): see `mcp.md` |
 | `POST /api/ai/chat`, `POST /api/ai/recipes`, `GET /api/ai/status`, `POST /api/ai/identify-photo` | see §5 |
 
