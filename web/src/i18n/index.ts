@@ -22,10 +22,34 @@ function scanFor(lng: 'da' | 'en'): Dict {
   return 'scan' in d ? d : { scan: d }
 }
 
+// Feature strings live in features/<name>.<lng>.json and are merged under the key <name>
+// (offers.da.json -> t('offers.…')), so features can be added without touching da.json/en.json.
+const featureFiles = import.meta.glob<Dict>('./features/*.json', { eager: true, import: 'default' })
+function featuresFor(lng: 'da' | 'en'): Dict {
+  const out: Dict = {}
+  for (const [path, d] of Object.entries(featureFiles)) {
+    const m = /\/features\/([\w-]+)\.(da|en)\.json$/.exec(path)
+    if (m && m[2] === lng) out[m[1]] = d
+  }
+  return out
+}
+
+// One level deep: a feature file named like an existing section (nav) adds keys to it.
+function merge(...parts: Dict[]): Dict {
+  const out: Dict = {}
+  for (const part of parts)
+    for (const [k, v] of Object.entries(part)) {
+      const prev = out[k]
+      const both = prev && v && typeof prev === 'object' && typeof v === 'object'
+      out[k] = both ? { ...(prev as Dict), ...(v as Dict) } : v
+    }
+  return out
+}
+
 void i18n.use(initReactI18next).init({
   resources: {
-    da: { translation: { ...da, ...scanFor('da') } },
-    en: { translation: { ...en, ...scanFor('en') } },
+    da: { translation: merge(da, scanFor('da'), featuresFor('da')) },
+    en: { translation: merge(en, scanFor('en'), featuresFor('en')) },
   },
   lng: stored ?? 'da',
   fallbackLng: 'da',

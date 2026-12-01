@@ -2,34 +2,18 @@ import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import {
-  BarChart3,
-  BookOpen,
-  CalendarClock,
-  CalendarDays,
-  CookingPot,
-  ChefHat,
-  Download,
-  HelpCircle,
-  History,
-  Home,
-  Leaf,
-  MoreHorizontal,
-  ScanBarcode,
-  Settings,
-  ShieldCheck,
-  ShoppingBasket,
-  Package,
-} from 'lucide-react'
+import { Leaf, MoreHorizontal, ScanBarcode } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { useAiStatus, useDashboard } from '../api/queries'
 import { useSyncStatus } from '../offline'
 import { cn } from '../lib/format'
+import { NAV_ITEMS, splitQuickBar, useQuickBar, type NavKey } from '../lib/navItems'
 import { SyncPill } from './SyncPill'
 import { Modal, Spinner } from './ui'
 import { ErrorBoundary } from './ErrorBoundary'
 
 interface NavDef {
+  key: NavKey
   to: string
   label: string
   icon: ReactNode
@@ -55,29 +39,22 @@ export default function AppShell() {
   }, [sync.lastSyncAt, qc])
 
   const unknown = dash.data?.unknown_count ?? 0
-  const primary: NavDef[] = [
-    { to: '/', label: t('nav.home'), icon: <Home />, end: true },
-    { to: '/inventory', label: t('nav.inventory'), icon: <Package /> },
-    { to: '/shopping', label: t('nav.shopping'), icon: <ShoppingBasket />, badge: dash.data?.shopping_open_count },
-  ]
-  const secondary: NavDef[] = [
-    { to: '/recipes', label: t('nav.recipes'), icon: <BookOpen /> },
-    { to: '/plan', label: t('nav.plan'), icon: <CalendarDays /> },
-    { to: '/kitchen', label: t('nav.kitchen'), icon: <CookingPot /> },
-    { to: '/expiring', label: t('nav.expiring'), icon: <CalendarClock /> },
-    { to: '/unknown', label: t('nav.unknown'), icon: <HelpCircle />, badge: unknown },
-    { to: '/stats', label: t('nav.stats'), icon: <BarChart3 /> },
-    { to: '/activity', label: t('nav.activity'), icon: <History /> },
-    ...(ai.data?.enabled ? [{ to: '/assistant', label: t('nav.assistant'), icon: <ChefHat /> }] : []),
-    { to: '/export', label: t('nav.export'), icon: <Download /> },
-    { to: '/settings', label: t('nav.settings'), icon: <Settings /> },
-    ...(isAdmin ? [{ to: '/admin', label: t('nav.admin'), icon: <ShieldCheck /> }] : []),
-  ]
+  const badges: Partial<Record<NavKey, number | undefined>> = { shopping: dash.data?.shopping_open_count, unknown }
+  const hidden = new Set<NavKey>([...(ai.data?.enabled ? [] : ['assistant' as const]), ...(isAdmin ? [] : ['admin' as const])])
+  const all: NavDef[] = NAV_ITEMS.filter((n) => !hidden.has(n.key)).map((n) => {
+    const Icon = n.icon
+    return { key: n.key, to: n.to, label: t(n.label), icon: <Icon />, end: n.end, badge: badges[n.key] }
+  })
+  const barKeys = useQuickBar(all.map((n) => n.key))
+  const bar = barKeys.map((k) => all.find((n) => n.key === k)!)
+  const [barLeft, barRight] = splitQuickBar(bar)
+  const rest = all.filter((n) => !barKeys.includes(n.key))
+  const restBadge = rest.some((n) => !!n.badge)
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium transition-colors [&_svg]:size-5',
-      isActive ? 'bg-leaf-100 font-semibold text-leaf-700' : 'text-ink-700 hover:bg-cream-200/70 hover:text-ink-900',
+      'flex min-h-11 items-center gap-3 rounded-full px-4 text-[15px] font-medium transition-colors [&_svg]:size-5',
+      isActive ? 'bg-leaf-100 font-semibold text-leaf-700 shadow-sm ring-1 ring-leaf-600/15' : 'text-ink-700 hover:bg-cream-200/70 hover:text-ink-900',
     )
 
   return (
@@ -96,11 +73,11 @@ export default function AppShell() {
             <div className="text-xs text-ink-500">{me?.household.name}</div>
           </div>
         </div>
-        <NavLink to="/scan" className="mb-3 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-leaf-500 to-leaf-800 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_10px_24px_-12px_var(--color-leaf-600)] transition-transform hover:brightness-110 active:scale-[0.98]">
+        <NavLink to="/scan" className="mb-3 flex min-h-12 items-center justify-center gap-2 rounded-full bg-gradient-to-br from-leaf-500 to-leaf-800 font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_10px_24px_-12px_var(--color-leaf-600)] transition-transform hover:brightness-110 active:scale-[0.98]">
           <ScanBarcode className="size-5" /> {t('nav.scan')}
         </NavLink>
-        <nav aria-label={t('nav.main')} className="flex flex-col gap-1">
-          {[...primary, ...secondary].map((n) => (
+        <nav aria-label={t('nav.main')} className="flex flex-col gap-1 overflow-y-auto">
+          {all.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end} className={linkCls}>
               {n.icon}
               <span className="flex-1">{n.label}</span>
@@ -133,33 +110,44 @@ export default function AppShell() {
         </ErrorBoundary>
       </main>
 
-      {/* Bottom tab bar (phones/tablets) */}
+      {/* Bottom tab bar (phones/tablets): the per-device quick bar split around the centre Scan button. */}
       <nav
-        aria-label={t('nav.main')}
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-cream-200/70 bg-surface/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
+        aria-label={t('nav.quickBar.label')}
+        data-testid="quick-bar"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-cream-200/70 bg-surface/80 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
       >
-        {primary.slice(0, 2).map((n) => (
-          <Tab key={n.to} n={n} />
-        ))}
-        <NavLink to="/scan" aria-label={t('nav.scan')} className="relative grid place-items-center">
+        <div className="flex" style={{ flexGrow: barLeft.length, flexBasis: 0 }}>
+          {barLeft.map((n) => (
+            <Tab key={n.to} n={n} />
+          ))}
+        </div>
+        <NavLink to="/scan" aria-label={t('nav.scan')} className="relative grid w-20 shrink-0 place-items-center">
           <span className="-mt-6 grid size-16 place-items-center rounded-full bg-gradient-to-br from-leaf-500 to-leaf-800 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_10px_24px_-12px_var(--color-leaf-600)] ring-4 ring-cream-100 transition-transform active:scale-95">
             <ScanBarcode className="size-7" />
           </span>
         </NavLink>
-        <Tab n={primary[2]} />
-        <button
-          onClick={() => setMore(true)}
-          className="relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-ink-500 [&_svg]:size-6"
-        >
-          <MoreHorizontal />
-          {t('nav.more')}
-          {unknown > 0 && <span className="absolute right-4 top-2 size-2.5 rounded-full bg-tomato-500" />}
-        </button>
+        <div className="flex" style={{ flexGrow: barRight.length + 1, flexBasis: 0 }}>
+          {barRight.map((n) => (
+            <Tab key={n.to} n={n} />
+          ))}
+          <button
+            type="button"
+            onClick={() => setMore(true)}
+            aria-haspopup="dialog"
+            className="group relative flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-ink-500"
+          >
+            <span className="grid h-8 w-14 place-items-center rounded-full transition-colors [&_svg]:size-6">
+              <MoreHorizontal />
+            </span>
+            {t('nav.more')}
+            {restBadge && <span data-testid="more-dot" className="absolute right-[calc(50%-1.25rem)] top-2 size-2.5 rounded-full bg-tomato-500" />}
+          </button>
+        </div>
       </nav>
 
       <Modal open={more} onClose={() => setMore(false)} title={t('nav.more')}>
         <div className="grid grid-cols-2 gap-2 pb-2">
-          {secondary.map((n) => (
+          {rest.map((n) => (
             <NavLink key={n.to} to={n.to} onClick={() => setMore(false)} className={({ isActive }) => cn(linkCls({ isActive }), 'bg-cream-100')}>
               {n.icon}
               <span className="flex-1">{n.label}</span>
@@ -179,15 +167,15 @@ function Tab({ n }: { n: NavDef }) {
       end={n.end}
       className={({ isActive }) =>
         cn(
-          'relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold [&_svg]:size-6',
+          'group relative flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold',
           isActive ? 'text-leaf-700' : 'text-ink-500',
         )
       }
     >
-      {n.icon}
-      {n.label}
+      <span className="grid h-8 w-14 place-items-center rounded-full transition-colors group-aria-[current=page]:bg-leaf-100 [&_svg]:size-6">{n.icon}</span>
+      <span className="max-w-full truncate px-0.5">{n.label}</span>
       {!!n.badge && (
-        <span className="absolute right-[22%] top-1.5 rounded-full bg-tomato-500 px-1.5 text-[10px] text-white">{n.badge}</span>
+        <span className="absolute left-[calc(50%+0.5rem)] top-1.5 rounded-full bg-tomato-500 px-1.5 text-[10px] text-white">{n.badge}</span>
       )}
     </NavLink>
   )

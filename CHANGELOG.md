@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-30 – web: offers, new shopping list and a choosable bottom bar
+
+- **Tilbud** page on the web (Gennemse · Deals · Gemt), the same as on Android: search with typo tolerance,
+  store / aisle / date filters, sort, quick filters, anti-inflammatory and non-food toggles, favourites and
+  hidden products, price-monitor hits, add to the list in one tap with undo.
+- **Indkøb** rebuilt: offers suggested while you type, the cheapest current offer for plain items (one click
+  links it), grouping by store / aisle / list, sort, a "Handler i <butik>" mode, round ticks, an edit dialog with
+  emoji icons and matching offers, undo on delete; failed changes roll back.
+- **Mobile bottom bar**: choose 2–4 pages around the Scan button (Settings → Hurtigbjælke), per device.
+- Offer and list logic shared with Android lives in `web/src/lib/offers`. Feature strings can live in
+  `web/src/i18n/features/<name>.<lng>.json`.
+
 ## 2026-11-30 – complete recipes made in the background
 
 - The worker now prepares **Komplet opskrift** for every meal in the next 14 days with two or more recipes,

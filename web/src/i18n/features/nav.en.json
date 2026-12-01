@@ -1,0 +1,14 @@
+{
+  "offers": "Offers",
+  "quickBar": {
+    "label": "Shortcuts",
+    "title": "Quick bar",
+    "hint": "Pick 2–4 pages for the bar at the bottom of the phone and set their order. Applies to this device only.",
+    "count": "{{count}} of {{max}} selected",
+    "limit": "Choose between {{min}} and {{max}} pages.",
+    "up": "Move {{name}} up",
+    "down": "Move {{name}} down",
+    "reset": "Reset",
+    "list": "Pages in the quick bar"
+  }
+}

@@ -1,0 +1,13 @@
+// Offers / shopping-list matching (pure TS, no React). Port of the Android domain/offers/*.kt.
+export * from './normalize'
+export * from './dates'
+export * from './aisles'
+export * from './stores'
+export * from './unitPrice'
+export * from './search'
+export * from './antiInflammatory'
+export * from './actions'
+export * from './browse'
+export * from './list'
+export * from './priceCompare'
+export * from './text'

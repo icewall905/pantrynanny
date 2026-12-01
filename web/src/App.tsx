@@ -17,6 +17,7 @@ const ProductDetailPage = lazy(() => import('./pages/ProductDetailPage'))
 const NewProductPage = lazy(() => import('./pages/NewProductPage'))
 const UnknownPage = lazy(() => import('./pages/UnknownPage'))
 const ShoppingPage = lazy(() => import('./pages/ShoppingPage'))
+const OffersPage = lazy(() => import('./pages/OffersPage'))
 const ExpiringPage = lazy(() => import('./pages/ExpiringPage'))
 const StatsPage = lazy(() => import('./pages/StatsPage'))
 const ExportPage = lazy(() => import('./pages/ExportPage'))
@@ -72,6 +73,7 @@ export default function App() {
               <Route path="products/:id" element={<ProductDetailPage />} />
               <Route path="unknown" element={<UnknownPage />} />
               <Route path="shopping" element={<ShoppingPage />} />
+              <Route path="offers" element={<OffersPage />} />
               <Route path="expiring" element={<ExpiringPage />} />
               <Route path="recipes" element={<RecipesPage />} />
               <Route path="recipes/new" element={<RecipeEditPage />} />

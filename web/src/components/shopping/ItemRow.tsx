@@ -1,0 +1,187 @@
+import { useTranslation } from 'react-i18next'
+import { Check, Minus, Plus, Trash2 } from 'lucide-react'
+import type { ShoppingItem } from '../../api/types'
+import type { Offer } from '../../api/offers'
+import { AISLE_BY_ID, formatKr, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
+import { cn, formatQty } from '../../lib/format'
+
+/** Round tick button (role checkbox). */
+export function TickButton({ checked, label, onClick }: { checked: boolean; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onClick}
+      className="grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-leaf-500"
+    >
+      <span
+        className={cn(
+          'grid size-7 place-items-center rounded-full border-2 transition-colors',
+          checked ? 'border-leaf-600 bg-leaf-600 text-white' : 'border-ink-300 bg-surface hover:border-leaf-500',
+        )}
+      >
+        {checked && <Check className="size-4" strokeWidth={3} />}
+      </span>
+    </button>
+  )
+}
+
+/** Store name on its brand colour. */
+export function StoreBadge({ store, logo, className }: { store: string; logo?: string; className?: string }) {
+  const bg = storeColor(store)
+  return (
+    <span
+      className={cn('inline-flex max-w-40 items-center gap-1 truncate rounded-full px-2 py-0.5 text-[11px] font-bold leading-4', className)}
+      style={{ backgroundColor: bg, color: textOn(bg) }}
+    >
+      {logo && <img src={logo} alt="" className="size-3.5 rounded-full bg-white object-contain" loading="lazy" />}
+      {store}
+    </span>
+  )
+}
+
+export function OfferImage({ src, className }: { src: string | null | undefined; className?: string }) {
+  return src ? (
+    <img src={src} alt="" loading="lazy" className={cn('shrink-0 rounded-xl bg-white object-contain', className)} />
+  ) : (
+    <span aria-hidden className={cn('grid shrink-0 place-items-center rounded-xl bg-cream-200 text-xl', className)}>
+      🏷️
+    </span>
+  )
+}
+
+/** Picked emoji, else the linked offer's picture, else the aisle's emoji. */
+export function ItemIcon({ entry, icon = entry.item.icon, dim, size = 'md' }: { entry: Entry; icon?: string | null; dim?: boolean; size?: 'md' | 'lg' }) {
+  const box = size === 'lg' ? 'size-14 text-3xl' : 'size-11 text-[22px]'
+  const image = entry.offer?.image_url
+  if (!icon && image) return <OfferImage src={image} className={cn(box, dim && 'opacity-50')} />
+  return (
+    <span aria-hidden className={cn('grid shrink-0 place-items-center rounded-xl bg-cream-200/80', box, dim && 'opacity-50')}>
+      {icon || AISLE_BY_ID[entry.aisle]?.emoji || '🛍️'}
+    </span>
+  )
+}
+
+export function QuantityStepper({ item, onQuantity }: { item: ShoppingItem; onQuantity: (q: number) => void }) {
+  const { t, i18n } = useTranslation()
+  return (
+    <div className="flex shrink-0 items-center rounded-full bg-cream-200/60">
+      <button
+        type="button"
+        aria-label={t('shopping.less', { name: item.name })}
+        disabled={item.quantity <= 1}
+        onClick={() => onQuantity(item.quantity - 1)}
+        className="grid size-9 place-items-center rounded-full hover:bg-cream-200 disabled:opacity-30"
+      >
+        <Minus className="size-4" />
+      </button>
+      <span className="min-w-7 text-center text-sm font-bold tabular-nums" aria-live="polite">
+        {formatQty(item.quantity, i18n.language)}
+        {item.unit ? <span className="ml-0.5 text-xs font-normal text-ink-500">{t(`units.${item.unit}`)}</span> : null}
+      </span>
+      <button
+        type="button"
+        aria-label={t('shopping.more', { name: item.name })}
+        onClick={() => onQuantity(item.quantity + 1)}
+        className="grid size-9 place-items-center rounded-full hover:bg-cream-200"
+      >
+        <Plus className="size-4" />
+      </button>
+    </div>
+  )
+}
+
+export function ItemRow({
+  entry,
+  showStore,
+  atStore,
+  logos,
+  onToggle,
+  onEdit,
+  onDelete,
+  onUseDeal,
+  onQuantity,
+}: {
+  entry: Entry<ShoppingItem>
+  showStore: boolean
+  atStore: string | null
+  logos: Map<string, string>
+  onToggle: () => void
+  onEdit: () => void
+  onDelete: () => void
+  onUseDeal: (o: Offer) => void
+  onQuantity: (q: number) => void
+}) {
+  const { t, i18n } = useTranslation()
+  const lang = langOf(i18n.language)
+  const item = entry.item
+  const done = item.checked
+  const store = showStore ? entry.store : null
+  const deal = done ? null : entry.deal
+  const soon = !entry.ended && entry.endsSoon ? validityText(entry.validityLabel, lang) : null
+  const note = item.note?.trim()
+  return (
+    <li className="flex min-h-16 items-center gap-1 py-1.5 pr-1 sm:gap-2">
+      <TickButton checked={done} label={t('shopping.check', { name: item.name })} onClick={onToggle} />
+      <ItemIcon entry={entry} dim={done} />
+      <div className="min-w-0 flex-1 pl-1.5">
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={t('shopping.editItem', { name: item.name })}
+          className={cn(
+            'block w-full truncate rounded text-left font-semibold focus-visible:outline-2 focus-visible:outline-leaf-500',
+            done && 'text-ink-500 line-through',
+          )}
+        >
+          {entry.title}
+        </button>
+        {(store || entry.price != null || entry.ended || soon || deal || note) && (
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+            {store && <StoreBadge store={store} logo={logos.get(store)} />}
+            {entry.price != null && <span className="font-semibold tabular-nums">{formatKr(entry.price)} kr</span>}
+            {entry.ended ? (
+              <span className="font-semibold text-tomato-600">{t('shopping.offerEnded')}</span>
+            ) : soon ? (
+              <span className="font-semibold text-honey-600">{t(soon.key, soon.values)}</span>
+            ) : null}
+            {deal && (
+              <button
+                type="button"
+                onClick={() => onUseDeal(deal)}
+                aria-label={t('shopping.useDeal', { name: entry.title, store: deal.store_name, price: formatKr(deal.price) })}
+                className="max-w-full truncate rounded-full bg-leaf-50 px-2 py-0.5 font-semibold text-leaf-700 hover:bg-leaf-100"
+              >
+                💡{' '}
+                {atStore && deal.store_name === atStore
+                  ? t('shopping.dealHere', { price: formatKr(deal.price) })
+                  : t('shopping.dealHint', { store: deal.store_name, price: formatKr(deal.price) })}
+              </button>
+            )}
+            {note && <span className="truncate text-ink-500">{note}</span>}
+          </div>
+        )}
+      </div>
+      {done ? (
+        item.quantity !== 1 && (
+          <span className="text-sm font-semibold text-ink-500 tabular-nums">
+            {formatQty(item.quantity, i18n.language)}
+            {item.unit ? ` ${t(`units.${item.unit}`)}` : ''}
+          </span>
+        )
+      ) : (
+        <QuantityStepper item={item} onQuantity={onQuantity} />
+      )}
+      <button
+        type="button"
+        aria-label={t('shopping.deleteItem', { name: item.name })}
+        onClick={onDelete}
+        className="grid size-10 shrink-0 place-items-center rounded-full text-ink-300 hover:bg-tomato-50 hover:text-tomato-600"
+      >
+        <Trash2 className="size-4" />
+      </button>
+    </li>
+  )
+}

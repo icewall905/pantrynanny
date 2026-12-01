@@ -146,6 +146,14 @@ export interface ShoppingItem {
   note: string | null
   /** which shop to buy it in (free text, optional) */
   store?: string | null
+  /** picked emoji (see ICONS in lib/offers); also fixes the item's aisle */
+  icon?: string | null
+  /** expected price in kr (from a linked offer or typed) */
+  price?: number | null
+  /** PantryNanny offer uuid (Offer.id) the item was added from / linked to */
+  offer_id?: UUID | null
+  /** the linked offer's last day, as a timestamptz (read with dayOf from lib/offers) */
+  offer_valid_until?: ISODateTime | null
   checked: boolean
   checked_at: ISODateTime | null
   source: 'manual' | 'low_stock' | 'inventory'

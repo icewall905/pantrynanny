@@ -1,0 +1,57 @@
+{
+  "validity": {
+    "startsTomorrow": "Starter i morgen",
+    "startsOn": "Starter {{day}}",
+    "startsDate": "Starter {{date}}",
+    "lastDay": "Sidste dag",
+    "endsTomorrow": "Slutter i morgen",
+    "daysLeft": "{{count}} dage tilbage",
+    "longRunning": "Løber længe",
+    "until": "Til {{date}}",
+    "range": "{{from}} – {{to}}"
+  },
+  "age": {
+    "justNow": "lige nu",
+    "minutes": "for {{count}} min. siden",
+    "hours": "for {{count}} t. siden",
+    "days": "for {{count}} d. siden"
+  },
+  "dateFilter": {
+    "any": "Alle datoer",
+    "today": "Gælder i dag",
+    "week": "Denne uge",
+    "next": "Næste uge"
+  },
+  "groupBy": {
+    "store": "Butik",
+    "aisle": "Afdeling",
+    "none": "Liste"
+  },
+  "sortBy": {
+    "aisle": "Gårute",
+    "newest": "Nyeste først",
+    "az": "A–Å",
+    "price": "Pris"
+  },
+  "offerSort": {
+    "smart": "Bedste match",
+    "unit": "Enhedspris",
+    "price": "Pris",
+    "ending": "Slutter snart",
+    "start": "Startdato",
+    "newest": "Nyeste",
+    "name": "Navn"
+  },
+  "quick": {
+    "new": "Nye",
+    "ending": "Slutter snart",
+    "upcoming": "Kommende",
+    "favourites": "Favoritter",
+    "cheaper": "Billigere andetsteds"
+  },
+  "anyStore": "Alle butikker",
+  "cheaperLabel": "{{store}} har den til {{price}} kr{{unit}}",
+  "cheaperShort": "Billigere i {{store}} · {{price}} kr{{unit}}",
+  "unconfigured": "Der er ikke sat en kilde til tilbud op på serveren.",
+  "unreachable": "Tilbudskilden kunne ikke nås lige nu."
+}

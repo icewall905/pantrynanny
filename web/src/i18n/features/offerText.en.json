@@ -1,0 +1,57 @@
+{
+  "validity": {
+    "startsTomorrow": "Starts tomorrow",
+    "startsOn": "Starts {{day}}",
+    "startsDate": "Starts {{date}}",
+    "lastDay": "Last day",
+    "endsTomorrow": "Ends tomorrow",
+    "daysLeft": "{{count}} days left",
+    "longRunning": "Long-running",
+    "until": "Until {{date}}",
+    "range": "{{from}} – {{to}}"
+  },
+  "age": {
+    "justNow": "just now",
+    "minutes": "{{count}}m ago",
+    "hours": "{{count}}h ago",
+    "days": "{{count}}d ago"
+  },
+  "dateFilter": {
+    "any": "Any date",
+    "today": "Valid today",
+    "week": "This week",
+    "next": "Next week"
+  },
+  "groupBy": {
+    "store": "Store",
+    "aisle": "Aisle",
+    "none": "List"
+  },
+  "sortBy": {
+    "aisle": "Walking order",
+    "newest": "Newest first",
+    "az": "A–Z",
+    "price": "Price"
+  },
+  "offerSort": {
+    "smart": "Best match",
+    "unit": "Unit price",
+    "price": "Price",
+    "ending": "Ending soon",
+    "start": "Start date",
+    "newest": "Newest",
+    "name": "Name"
+  },
+  "quick": {
+    "new": "New",
+    "ending": "Ending soon",
+    "upcoming": "Upcoming",
+    "favourites": "Favourites",
+    "cheaper": "Cheaper elsewhere"
+  },
+  "anyStore": "Any store",
+  "cheaperLabel": "{{store}} has this for {{price}} kr{{unit}}",
+  "cheaperShort": "Cheaper at {{store}} · {{price}} kr{{unit}}",
+  "unconfigured": "No offers source is set up on the server.",
+  "unreachable": "The offers source can't be reached right now."
+}

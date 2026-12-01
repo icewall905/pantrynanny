@@ -1,0 +1,14 @@
+{
+  "offers": "Tilbud",
+  "quickBar": {
+    "label": "Genveje",
+    "title": "Hurtigbjælke",
+    "hint": "Vælg 2–4 sider til bjælken nederst på telefonen og bestem rækkefølgen. Gælder kun denne enhed.",
+    "count": "{{count}} af {{max}} valgt",
+    "limit": "Vælg mellem {{min}} og {{max}} sider.",
+    "up": "Flyt {{name}} op",
+    "down": "Flyt {{name}} ned",
+    "reset": "Nulstil",
+    "list": "Sider i hurtigbjælken"
+  }
+}
