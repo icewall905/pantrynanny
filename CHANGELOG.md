@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-01 – web-found prices from agents
+
+- MCP `set_price_estimate {name, price, per?}` (full scope): an agent saves a normal supermarket price it found
+  on the web. New price source `web` (migration 0017): beats offers-learned and AI estimates, never replaces a
+  verified price; offer syncs and AI guesses never overwrite it.
+
 ## 2026-12-01 – shopping-list price estimates
 
 - Shopping items get `estimated_price`, `price_source` and `line_total`: verified price, else learned from past

@@ -1,8 +1,9 @@
 """Tools served to outside agents over MCP (``POST /api/mcp``).
 
 The read-only pantry tools of the in-app assistant (``ai.tools``) plus recipe tools: list and
-read recipes, and one narrow write, ``set_recipe_tags``, for agents that label recipes (e.g.
-"high-protein"). The write needs a full-scope token. Every result is household scoped and
+read recipes, and two narrow writes: ``set_recipe_tags``, for agents that label recipes (e.g.
+"high-protein"), and ``set_price_estimate``, for agents that look up normal supermarket prices
+for shopping items. Writes need a full-scope token. Every result is household scoped and
 wrapped as untrusted data, like the assistant's tools.
 """
 
@@ -11,6 +12,7 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from pydantic import Field, ValidationError, field_validator
@@ -21,6 +23,7 @@ from .ai.tools import NoArgs, ToolContext, _Args, _strip_titles, clean, wrap_unt
 from .errors import AppError
 from .models import Recipe
 from .schemas.recipes import _labels
+from .services import prices as price_svc
 from .services import recipes as recipe_svc
 from .services.inventory import list_inventory as inventory_views
 
@@ -75,6 +78,18 @@ class SetTagsArgs(_Args):
     )
 
     _clean = field_validator("add", "remove")(_labels)
+
+
+class SetPriceArgs(_Args):
+    name: str = Field(
+        min_length=1, max_length=200, description="Item name exactly as on the shopping list"
+    )
+    price: Decimal = Field(
+        gt=0, le=10_000, max_digits=8, decimal_places=2, description="Normal price in DKK"
+    )
+    per: str | None = Field(
+        default=None, max_length=40, description='Pack size the price is for, e.g. "1 kg", "6 stk"'
+    )
 
 
 # --------------------------------------------------------------------------- tools
@@ -218,6 +233,29 @@ async def set_recipe_tags(ctx: McpContext, a: SetTagsArgs) -> str:
     return _wrap("set_recipe_tags", {"id": str(r.id), "title": clean(r.title, 200), "tags": tags})
 
 
+async def set_price_estimate(ctx: McpContext, a: SetPriceArgs) -> str:
+    if ctx.read_only:
+        raise ToolError("This token can only read; set_price_estimate needs a full-scope token")
+    per = clean(a.per, 40) if a.per else None
+    row = await price_svc.set_web_price(
+        ctx.tool.session, ctx.tool.household_id, a.name, a.price, per or None
+    )
+    if row is None:
+        raise ToolError("name is empty")
+    await ctx.tool.session.commit()
+    kept = row.source == "verified"
+    return _wrap(
+        "set_price_estimate",
+        {
+            "name": clean(a.name, 200),
+            "stored": not kept,
+            "price": float(row.price),
+            "source": row.source,
+            **({"note": "kept the household's verified price"} if kept else {}),
+        },
+    )
+
+
 # --------------------------------------------------------------------------- registry
 
 
@@ -282,6 +320,15 @@ TOOLS: dict[str, McpTool] = {
             "Needs a full-scope token.",
             SetTagsArgs,
             set_recipe_tags,
+            read_only=False,
+        ),
+        McpTool(
+            "set_price_estimate",
+            "Save the normal (non-offer) supermarket price, in DKK, of one shopping-list item, "
+            "as found on Danish supermarket sites. Shown as an estimate; never replaces a price "
+            "the household verified. Needs a full-scope token.",
+            SetPriceArgs,
+            set_price_estimate,
             read_only=False,
         ),
     )

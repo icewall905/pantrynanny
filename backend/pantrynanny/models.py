@@ -429,12 +429,12 @@ class ItemPrice(Base):
     product_id: Mapped[uuid.UUID | None] = _fk("products.id", nullable=True, ondelete="SET NULL")
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     per: Mapped[str | None] = mapped_column(Text)
-    source: Mapped[str] = mapped_column(String(16))  # verified | offers | ai
+    source: Mapped[str] = mapped_column(String(16))  # verified | web | offers | ai
     updated_at: Mapped[datetime] = _ts()
 
     __table_args__ = (
         UniqueConstraint("household_id", "name_key", name="uq_item_prices_name"),
-        CheckConstraint("source IN ('verified', 'offers', 'ai')", name="source"),
+        CheckConstraint("source IN ('verified', 'web', 'offers', 'ai')", name="source"),
     )
 
 

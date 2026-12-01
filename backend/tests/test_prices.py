@@ -246,3 +246,58 @@ async def test_list_does_not_wait_for_ai(env, app, monkeypatch):
     assert svc._inflight and svc._tasks
     gate.set()
     await asyncio.gather(*svc._tasks)
+
+
+async def test_mcp_set_price_estimate_web_source(env, app):
+    from .test_mcp import call, read_token
+
+    await seen(app, "smør", Decimal("12"))
+    await add(env, name="Smør")
+    assert (await shopping(env))["Smør"]["price_source"] == "offers"
+
+    res, err = await call(
+        env, env.member, "set_price_estimate", {"name": "Smør", "price": 24.95, "per": "250 g"}
+    )
+    assert not err and res == {"name": "Smør", "stored": True, "price": 24.95, "source": "web"}
+    i = (await shopping(env))["Smør"]
+    assert i["price_source"] == "web" and i["estimated_price"] == 24.95 and i["price"] is None
+    # later offer syncs and AI guesses must not replace a web price
+    await seen(app, "smør", Decimal("5"), store="Netto")
+    async with app.state.sessionmaker() as s, s.begin():
+        await svc._upsert(
+            s,
+            env.household_id,
+            [{"name_key": "smør", "product_id": None, "price": Decimal("99"), "source": "ai"}],
+            protect=("verified", "web"),
+        )
+    assert (await shopping(env))["Smør"]["estimated_price"] == 24.95
+    async with app.state.sessionmaker() as s:
+        row = await s.scalar(select(ItemPrice).where(ItemPrice.name_key == "smør"))
+    assert row.per == "250 g"
+
+    # a verified price wins and is never replaced by the agent
+    r = await env.client.put("/api/prices", json={"name": "Smør", "price": 21}, headers=env.member)
+    assert r.status_code == 200
+    res, err = await call(env, env.member, "set_price_estimate", {"name": "smør", "price": 30})
+    assert not err and res["stored"] is False and res["source"] == "verified"
+    assert res["price"] == 21.0
+    assert (await shopping(env))["Smør"]["price_source"] == "verified"
+
+    # validation and scope
+    _, err = await call(env, env.member, "set_price_estimate", {"name": "Mel", "price": 0})
+    assert err
+    _, err = await call(env, env.member, "set_price_estimate", {"name": "  ", "price": 5})
+    assert err
+    ro = await read_token(env)
+    res, err = await call(env, ro, "set_price_estimate", {"name": "Mel", "price": 10})
+    assert err and "full-scope" in res["error"]
+
+
+async def test_web_price_is_household_scoped(env, other_env):
+    from .test_mcp import call
+
+    await call(env, env.member, "set_price_estimate", {"name": "Kanel", "price": 15})
+    await add(other_env, name="Kanel")
+    r = await other_env.client.get("/api/shopping", headers=other_env.member)
+    item = next(i for i in r.json() if i["name"] == "Kanel")
+    assert item["price_source"] != "web"

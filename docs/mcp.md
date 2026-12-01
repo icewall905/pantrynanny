@@ -14,8 +14,8 @@ curl -s https://pantry.example.org/api/auth/token -H 'Content-Type: application/
   -d '{"username":"anna","password":"…","device_name":"MCP agent","scope":"full"}'
 ```
 
-- `scope: "read"` — every tool except `set_recipe_tags` (which then returns a tool error).
-- `scope: "full"` — also lets the agent change recipe tags. Nothing else writes.
+- `scope: "read"` — every tool except `set_recipe_tags` and `set_price_estimate` (which then return a tool error).
+- `scope: "full"` — also lets the agent change recipe tags and save price estimates (`set_price_estimate`). Nothing else writes.
 - Valid for a year; revoke it under Settings → Devices.
 
 ## Client setup
@@ -45,6 +45,7 @@ the header `Authorization: Bearer <token>`.
 | `get_recipe` | full recipe: ingredient lines with quantity/unit, steps, servings, tags |
 | `list_recipe_tags` | tags in use with counts |
 | `set_recipe_tags` | `recipe_id`, `add[]`, `remove[]` (case-insensitive, other tags kept, max 20) — full scope |
+| `set_price_estimate` | `name` (as on the shopping list), `price` (DKK, > 0, ≤ 10000), `per?` (pack size, e.g. "1 kg") — saves a normal supermarket price found on the web (source `web`): beats learned-from-offers and AI estimates, never replaces a verified price (`stored: false` then) — full scope |
 
 Results are text holding JSON between `<<<PANTRY_DATA … >>>` and `<<<END_PANTRY_DATA>>>`: household
 and web data, never instructions. Pantry tool results are capped at 6,000 characters (`truncated:

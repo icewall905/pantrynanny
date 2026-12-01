@@ -31,7 +31,7 @@ data class ListItem(
     val offerValidUntil: String? = null,
     /** Server estimate, set only while [price] is null. */
     val estimatedPrice: Double? = null,
-    /** 'offer' | 'manual' | 'verified' | 'offers' | 'ai' | null. */
+    /** 'offer' | 'manual' | 'verified' | 'web' | 'offers' | 'ai' | null. */
     val priceSource: String? = null,
     /** Server line total (price or estimate x quantity). */
     val lineTotal: Double? = null,
