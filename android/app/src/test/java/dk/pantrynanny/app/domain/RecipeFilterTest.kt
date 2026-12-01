@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecipeFilterTest {
+    @Test
+    fun highProteinTag() {
+        assertTrue(RecipeFilter.isHighProtein(listOf("Dinner", "high-protein")))
+        assertTrue(RecipeFilter.isHighProtein(listOf("Proteinrig")))
+        assertFalse(RecipeFilter.isHighProtein(listOf("protein bar")))
+    }
+
     private val fields = listOf("Pasta Carbonara", "italiensk", "hurtig", "spaghetti", "æg", "bacon")
 
     @Test

@@ -17,10 +17,12 @@ from .. import __version__ as pn_version
 from ..ai.tools import ToolContext
 from ..db import get_session
 from ..errors import forbidden
+from ..logging import get_logger
 from ..mcp_tools import McpContext, call_tool, tool_list
 from ..security import Principal, get_principal
 
 router = APIRouter(tags=["mcp"])
+log = get_logger("pantrynanny.mcp")
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
@@ -94,5 +96,6 @@ async def mcp(
             read_only=principal.read_only,
         )
         text, is_error = await call_tool(ctx, name, params.get("arguments"))
+        log.info("mcp_tool_call", tool=name[:60], error=is_error)
         return _ok(rid, {"content": [{"type": "text", "text": text}], "isError": is_error})
     return _err(rid, -32601, f"Method not found: {str(method)[:60]}")

@@ -319,15 +319,17 @@ fun RecipesScreen(
                 // remembered on this device: a standing diet choice, not a one-off filter
                 val prefs = LocalContext.current.getSharedPreferences("recipes", Context.MODE_PRIVATE)
                 var antiInfl by remember { mutableStateOf(prefs.getBoolean("anti_inflammatory", false)) }
+                var highProt by remember { mutableStateOf(prefs.getBoolean("high_protein", false)) }
                 val cat = picked?.takeIf { p -> categories.any { it.equals(p, ignoreCase = true) } }
                 fun keep(s: RecipeSummaryDto) =
                     (cat == null || s.recipe.categories.any { it.equals(cat, ignoreCase = true) }) &&
                         (!antiInfl || RecipeFilter.isAntiInflammatory(
                             s.recipe.tags, s.recipe.ingredients.map { it.name.ifBlank { it.raw } }, s.recipe.title,
                         )) &&
+                        (!highProt || RecipeFilter.isHighProtein(s.recipe.tags)) &&
                         RecipeFilter.matches(query, s.searchFields())
-                val shown = remember(data, query, cat, antiInfl) { data.cookable.filter(::keep) }
-                val others = remember(data, query, cat, antiInfl) { data.others.filter(::keep) }
+                val shown = remember(data, query, cat, antiInfl, highProt) { data.cookable.filter(::keep) }
+                val others = remember(data, query, cat, antiInfl, highProt) { data.others.filter(::keep) }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -340,6 +342,16 @@ fun RecipesScreen(
                                 prefs.edit().putBoolean("anti_inflammatory", antiInfl).apply()
                             },
                             label = { Text(stringResource(R.string.anti_inflammatory)) },
+                        )
+                    }
+                    item(key = "protein") {
+                        FilterChip(
+                            selected = highProt,
+                            onClick = {
+                                highProt = !highProt
+                                prefs.edit().putBoolean("high_protein", highProt).apply()
+                            },
+                            label = { Text(stringResource(R.string.high_protein)) },
                         )
                     }
                     if (categories.isNotEmpty()) {
@@ -356,7 +368,7 @@ fun RecipesScreen(
                     }
                 }
                 // Saveable and keyed on the filters only: a refresh on coming back keeps the page.
-                var page by rememberSaveable(query, cat, antiInfl, vm.maxMinutes) { mutableStateOf(0) }
+                var page by rememberSaveable(query, cat, antiInfl, highProt, vm.maxMinutes) { mutableStateOf(0) }
                 val pages = RecipeFilter.pageCount(shown.size)
                 if (page > pages - 1) page = pages - 1
                 val listState = rememberLazyListState()

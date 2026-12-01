@@ -42,6 +42,10 @@ object RecipeFilter {
         tags.any { fold(it).replace(Regex("[^a-z]"), "") in setOf("antiinflammatory", "antiinflammatorisk") } &&
             (ingredients + title).none { notAntiInflammatory.containsMatchIn(fold(it)) }
 
+    /** Tagged high-protein ("high-protein", set by the protein agent over MCP; "Proteinrig" too). */
+    fun isHighProtein(tags: List<String>): Boolean =
+        tags.any { fold(it).replace(Regex("[^a-z]"), "") in setOf("highprotein", "proteinrig", "proteinrich") }
+
     fun pageCount(size: Int, pageSize: Int = PAGE_SIZE) = maxOf(1, (size + pageSize - 1) / pageSize)
 
     /** The 0-based [page] (clamped) of [items]. */

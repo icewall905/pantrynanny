@@ -10,7 +10,7 @@ import { useToast } from '../../components/Toast'
 import { SearchField } from '../../components/SearchField'
 import { ApiError } from '../../api/client'
 import { cn } from '../../lib/format'
-import { categoriesOf, inCategory, isAntiInflammatory, matchesRecipe, pageOf } from '../../lib/recipeSearch'
+import { categoriesOf, inCategory, isAntiInflammatory, isHighProtein, matchesRecipe, pageOf } from '../../lib/recipeSearch'
 
 type Tab = 'cook' | 'all'
 const TIMES = [null, 30, 60] as const
@@ -60,6 +60,22 @@ export default function RecipesPage() {
     }
     put('page', null)
   }
+  const [highProt, setHighProtState] = useState(() => {
+    try {
+      return localStorage.getItem('pn.recipes.highProtein') === '1'
+    } catch {
+      return false
+    }
+  })
+  const setHighProt = (v: boolean) => {
+    setHighProtState(v)
+    try {
+      localStorage.setItem('pn.recipes.highProtein', v ? '1' : '0')
+    } catch {
+      /* private mode: just not remembered */
+    }
+    put('page', null)
+  }
   const findLive = useDeferredValue(find)
   // ?import=<url> comes from the browser extension / bookmarklet: read that recipe right away
   const [importUrl] = useState(() => sp.get('import'))
@@ -86,9 +102,9 @@ export default function RecipesPage() {
   const shown = useMemo(
     () =>
       data.data?.filter(
-        (s) => inCategory(s, cat) && (!antiInfl || isAntiInflammatory(s)) && (tab !== 'cook' || matchesRecipe(s, findLive, s.recipe.course ? [t(`recipes.course_${s.recipe.course}`)] : [])),
+        (s) => inCategory(s, cat) && (!antiInfl || isAntiInflammatory(s)) && (!highProt || isHighProtein(s)) && (tab !== 'cook' || matchesRecipe(s, findLive, s.recipe.course ? [t(`recipes.course_${s.recipe.course}`)] : [])),
       ),
-    [tab, data.data, findLive, cat, antiInfl, t],
+    [tab, data.data, findLive, cat, antiInfl, highProt, t],
   )
   const paged = pageOf(shown ?? [], pageParam)
   return (
@@ -153,6 +169,9 @@ export default function RecipesPage() {
             <Chip active={antiInfl} onClick={() => setAntiInfl(!antiInfl)}>
               {t('recipes.antiInflammatory')}
             </Chip>
+            <Chip active={highProt} onClick={() => setHighProt(!highProt)}>
+              {t('recipes.highProtein')}
+            </Chip>
           </div>
         </>
       ) : (
@@ -161,6 +180,9 @@ export default function RecipesPage() {
           <CategorySelect categories={categories} value={cat} onChange={setCategory} />
           <Chip active={antiInfl} onClick={() => setAntiInfl(!antiInfl)}>
             {t('recipes.antiInflammatory')}
+          </Chip>
+          <Chip active={highProt} onClick={() => setHighProt(!highProt)}>
+            {t('recipes.highProtein')}
           </Chip>
         </div>
       )}

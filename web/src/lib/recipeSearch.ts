@@ -62,6 +62,10 @@ export const isAntiInflammatory = (s: RecipeSummary) =>
   s.recipe.tags.some((t) => ['antiinflammatory', 'antiinflammatorisk'].includes(fold(t).replace(/[^a-z]/g, ''))) &&
   ![s.recipe.title, ...s.recipe.ingredients.map((i) => i.name || i.raw)].some((x) => NOT_ANTI_INFLAMMATORY.test(fold(x)))
 
+/** Tagged high-protein ("high-protein", set by the protein agent over MCP; "Proteinrig" too). */
+export const isHighProtein = (s: RecipeSummary) =>
+  s.recipe.tags.some((t) => ['highprotein', 'proteinrig', 'proteinrich'].includes(fold(t).replace(/[^a-z]/g, '')))
+
 export const PAGE_SIZE = 24;
 
 /** Clamp `page` (0-based) and slice. */

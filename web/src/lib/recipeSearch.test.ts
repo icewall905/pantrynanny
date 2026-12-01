@@ -77,6 +77,14 @@ describe('categories', () => {
   })
 })
 
+describe('isHighProtein', () => {
+  it('matches the tag however it is written', async () => {
+    const { isHighProtein } = await import('./recipeSearch')
+    for (const tag of ['high-protein', 'High Protein', 'Proteinrig']) expect(isHighProtein(s('X', [tag], []))).toBe(true)
+    expect(isHighProtein(s('X', ['protein bar'], []))).toBe(false)
+  })
+})
+
 describe('isAntiInflammatory', () => {
   it('matches the tag however it is written', async () => {
     const { isAntiInflammatory } = await import('./recipeSearch')
