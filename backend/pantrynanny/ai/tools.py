@@ -91,6 +91,15 @@ class NoArgs(_Args):
     pass
 
 
+class ShoppingListArgs(_Args):
+    needs_price: bool = Field(
+        default=False,
+        description="Only items without a real or checked price (no price, or only an AI guess)",
+    )
+    offset: int = Field(default=0, ge=0, le=10_000)
+    limit: int = Field(default=MAX_ITEMS, ge=1, le=100)
+
+
 class CookArgs(_Args):
     max_minutes: int | None = Field(default=None, ge=1, le=1000, description="Max total time")
 
@@ -307,14 +316,19 @@ def _price_fields(o) -> dict:
     }
 
 
-async def get_shopping_list(ctx: ToolContext, a: NoArgs) -> dict:
-    rows = await shopping_svc.list_items(ctx.session, ctx.household_id)
-    priced = {
-        o.id: o
-        for o in await prices_svc.decorate(
-            ctx.session, ctx.household_id, [r for r in rows if not r.checked]
-        )
-    }
+async def get_shopping_list(ctx: ToolContext, a: ShoppingListArgs) -> dict:
+    rows = [
+        r for r in await shopping_svc.list_items(ctx.session, ctx.household_id) if not r.checked
+    ]
+    priced = {o.id: o for o in await prices_svc.decorate(ctx.session, ctx.household_id, rows)}
+    if a.needs_price:
+        rows = [
+            r
+            for r in rows
+            if priced[r.id].price is None and priced[r.id].price_source in (None, "ai")
+        ]
+    end = a.offset + a.limit
+    page = rows[a.offset : end]
     items = [
         {
             "name": clean(r.name),
@@ -323,10 +337,13 @@ async def get_shopping_list(ctx: ToolContext, a: NoArgs) -> dict:
             **({"note": clean(r.note, 80)} if r.note else {}),
             **_price_fields(priced[r.id]),
         }
-        for r in rows
-        if not r.checked
+        for r in page
     ]
-    return _items_result(items)
+    res: dict[str, Any] = {"count": len(rows), "offset": a.offset, "items": items}
+    if end < len(rows):
+        res["next_offset"] = end
+        res["truncated"] = True
+    return res
 
 
 async def what_can_we_cook(ctx: ToolContext, a: CookArgs) -> dict:
@@ -501,8 +518,10 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "get_shopping_list",
-            "Show the open (unchecked) items on the shopping list.",
-            NoArgs,
+            "Show the open (unchecked) items on the shopping list with their price and "
+            "price_source. Paged: follow next_offset until it is absent. needs_price=true lists "
+            "only items without a real or checked price (none, or only an AI guess).",
+            ShoppingListArgs,
             get_shopping_list,
         ),
         Tool(
@@ -576,6 +595,9 @@ def _cap(payload: dict) -> str:
     while len(text) > MAX_RESULT_CHARS and isinstance(items, list) and items:
         items = items[: max(1, len(items) // 2)] if len(items) > 1 else []
         payload = {**payload, "items": items, "truncated": True}
+        if isinstance(payload.get("offset"), int):  # paged result: resume after what fits
+            # max(1, ...): an item too big to send on its own is skipped, never looped on
+            payload["next_offset"] = payload["offset"] + max(1, len(items))
         text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
     return text[:MAX_RESULT_CHARS]
 

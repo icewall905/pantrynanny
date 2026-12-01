@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-01 – paged shopping list for agents
+
+- MCP/assistant `get_shopping_list` takes `offset`/`limit` (max 100) and returns `next_offset`; lists longer than
+  40 items were cut off before. `needs_price: true` lists only items without a real or checked price. Paged results
+  cut by the size cap now resume exactly where they stopped.
+
 ## 2026-12-01 – web-found prices from agents
 
 - MCP `set_price_estimate {name, price, per?}` (full scope): an agent saves a normal supermarket price it found

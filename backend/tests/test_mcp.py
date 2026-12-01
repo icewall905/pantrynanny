@@ -191,3 +191,73 @@ async def test_list_inventory_never_cuts_json(env, monkeypatch):
     page, err = await call(env, env.member, "list_inventory", {"limit": 8})
     assert not err and 1 <= page["returned"] < 8
     assert page["next_offset"] == page["returned"]
+
+
+async def test_shopping_list_paged_and_needs_price(env, app):
+    from decimal import Decimal
+
+    from pantrynanny.models import ItemPrice
+
+    for i in range(45):
+        r = await env.client.post(
+            "/api/shopping", json={"name": f"Vare {i:02d}"}, headers=env.member
+        )
+        assert r.status_code in (200, 201), r.text
+    await env.client.post("/api/shopping", json={"name": "Mælk", "price": 12}, headers=env.member)
+    await env.client.post("/api/shopping", json={"name": "Ost"}, headers=env.member)
+    await env.client.post("/api/shopping", json={"name": "Te"}, headers=env.member)
+    async with app.state.sessionmaker() as s, s.begin():
+        s.add(
+            ItemPrice(
+                household_id=env.household_id, name_key="ost", price=Decimal("30"), source="web"
+            )
+        )
+        s.add(
+            ItemPrice(
+                household_id=env.household_id, name_key="te", price=Decimal("20"), source="ai"
+            )
+        )
+
+    res, err = await call(env, env.member, "get_shopping_list")
+    assert not err and res["count"] == 48 and len(res["items"]) == 40
+    assert res["next_offset"] == 40 and res["truncated"] is True
+    names = [i["name"] for i in res["items"]]
+    res, err = await call(env, env.member, "get_shopping_list", {"offset": 40})
+    assert not err and len(res["items"]) == 8 and "next_offset" not in res
+    names += [i["name"] for i in res["items"]]
+    assert len(set(names)) == 48
+
+    res, err = await call(env, env.member, "get_shopping_list", {"needs_price": True, "limit": 100})
+    got = {i["name"]: i for i in res["items"]}
+    assert res["count"] == 46 and "next_offset" not in res
+    assert "Mælk" not in got and "Ost" not in got  # real price / web price
+    assert got["Te"]["price_source"] == "ai" and "price_source" not in got["Vare 00"]
+
+    _, err = await call(env, env.member, "get_shopping_list", {"limit": 0})
+    assert err
+
+
+async def test_shopping_list_size_cap_keeps_paging_exact(env):
+    for i in range(60):
+        name = f"Vare {i:02d} " + "meget langt navn " * 5
+        r = await env.client.post("/api/shopping", json={"name": name}, headers=env.member)
+        assert r.status_code in (200, 201), r.text
+    seen, offset, pages = [], 0, 0
+    while offset is not None:
+        res, err = await call(
+            env, env.member, "get_shopping_list", {"offset": offset, "limit": 100}
+        )
+        assert not err and res["items"]
+        seen += [i["name"] for i in res["items"]]
+        offset, pages = res.get("next_offset"), pages + 1
+    assert pages > 1  # the 6000-char cap cut the first page short
+    assert len(seen) == len(set(seen)) == 60
+
+
+async def test_shopping_list_offset_past_end_and_filtered_paging(env):
+    for i in range(5):
+        await env.client.post("/api/shopping", json={"name": f"V{i}"}, headers=env.member)
+    res, err = await call(env, env.member, "get_shopping_list", {"offset": 50})
+    assert not err and res["items"] == [] and res["count"] == 5 and "next_offset" not in res
+    res, _ = await call(env, env.member, "get_shopping_list", {"needs_price": True, "limit": 2})
+    assert res["count"] == 5 and len(res["items"]) == 2 and res["next_offset"] == 2
