@@ -32,6 +32,28 @@ from pantrynanny.recipes.parse import parse_line
         ("3 æg", "æg", "3", None, None, False),
         ("Salt og peber", "Salt og peber", None, None, None, False),
         ("1,5 l vand", "vand", "1.5", "l", None, False),
+        # imported lines that were misread before
+        (".50 cup chia seeds", "chia seeds", "0.5", "cup", None, False),
+        (".5 cup quinoa", "quinoa", "0.5", "cup", None, False),
+        (
+            "180 g/ 6 oz thinly sliced chicken breast",
+            "thinly sliced chicken breast",
+            "180",
+            "g",
+            None,
+            False,
+        ),
+        ("6 oz/180 g chicken", "chicken", "6", "oz", None, False),
+        ("1 cup / 240 ml milk", "milk", "1", "cup", None, False),
+        ("1 and 2/3 cups flour", "flour", "1.667", "cup", None, False),
+        ("1 og 1/2 dl mælk", "mælk", "1.5", "dl", None, False),
+        ("1-1/2 cups sugar", "sugar", "1.5", "cup", None, False),
+        ("1/2-1 tsk salt", "salt", "1", "tsp", None, False),
+        ("1½ dl skyr", "skyr", "1.5", "dl", None, False),
+        ("1 cup (240 g) milk", "milk", "1", "cup", "240 g", False),
+        ("2 large eggs", "large eggs", "2", None, None, False),
+        ("400 grams chicken mince", "chicken mince", "400", "g", None, False),
+        ("1 spsk honning, evt.", "honning", "1", "tbsp", None, True),
     ],
 )
 def test_parse_line(line, name, qty, unit, note, optional):

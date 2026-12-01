@@ -341,6 +341,18 @@ async def _dispatch(session: AsyncSession, args: argparse.Namespace) -> None:
 
         hh = await _household(session, args.household)
         print(f"stored a course for {await classify_all(session, hh.id)} recipes")
+    elif cmd == "reparse-ingredients":
+        from .services.ingredient_reparse import reparse
+
+        hh = await _household(session, args.household)
+        res = await reparse(session, hh.id, dry_run=args.dry_run, samples=args.samples)
+        verb = "would update" if args.dry_run else "updated"
+        print(
+            f"checked {res.checked} ingredient lines: {verb} {res.changed} in {res.recipes} recipes"
+        )
+        for x in res.samples:
+            print(f"  [{x['recipe'][:40]}] {x['raw'][:80]!r}")
+            print(f"      {x['old']} -> {x['new']}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -434,6 +446,15 @@ def build_parser() -> argparse.ArgumentParser:
         "offers-refresh",
         help="Copy current and upcoming store offers from LifeHub now (PN_OFFERS_LIFEHUB_URL)",
     )
+
+    s = sub.add_parser(
+        "reparse-ingredients",
+        help="Read every stored ingredient line again with the current parser and update the "
+        "quantity, unit, name and note of lines whose reading changed (no network)",
+    )
+    s.add_argument("--dry-run", action="store_true", help="only count and show samples")
+    s.add_argument("--samples", type=int, default=20, help="changed lines to print")
+    s.add_argument("--household")
 
     s = sub.add_parser(
         "classify-recipes",
