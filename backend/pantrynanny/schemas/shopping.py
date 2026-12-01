@@ -24,6 +24,10 @@ class ShoppingItemOut(ORM):
     price: Qty | None = None
     offer_id: UUID | None = None
     offer_valid_until: datetime | None = None
+    # `price` is a sale price; `sale_ended` once its offer is over (or unknown): then the item is
+    # priced by its estimate instead, like an item without a price.
+    price_is_sale: bool = False
+    sale_ended: bool = False
     # Normal-price estimate, only while `price` is unset; `line_total` = (price or estimate) x
     # quantity for piece units, the price as-is for weights/volumes.
     estimated_price: Qty | None = None
@@ -46,6 +50,8 @@ class ShoppingCreate(BaseModel):
     store: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=32)
     price: Price | None = None
+    # With `price`: it is a sale price (e.g. the shopping bridge copying a LifeHub offer label).
+    price_is_sale: bool = False
 
 
 class ShoppingPatch(BaseModel):
@@ -57,6 +63,8 @@ class ShoppingPatch(BaseModel):
     store: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=32)
     price: Price | None = None
+    # With `price`: it is a sale price. A price sent without it is the user's own (not a sale).
+    price_is_sale: bool = False
     # null unlinks the item from its offer (it keeps name, store and price); an offer id links it
     # (store and price come from the offer unless also sent).
     offer_id: UUID | None = None

@@ -436,6 +436,7 @@
     <string name="shop_hidden">%1$d hidden · Show all</string>
     <string name="shop_everything">Everything</string>
     <string name="shop_basket">In the basket (%1$d)</string>
+    <string name="shop_sale_expired">The sale has ended</string>
     <string name="shop_offer_ended">Offer ended</string>
     <string name="shop_deal_hint">On offer at %1$s %2$s kr</string>
     <string name="shop_deal_here">On offer here %1$s kr</string>

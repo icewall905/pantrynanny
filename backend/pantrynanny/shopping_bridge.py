@@ -134,7 +134,7 @@ class Endpoint:
             result[row["id"]] = row
         return result
 
-    def body(self, desired, *, create):
+    def body(self, desired, *, create, current=None):
         """Request body for this list: LifeHub gets the labelled name, PantryNanny the fields."""
         tag = desired.get("tag")
         if self.kind == "life":
@@ -143,8 +143,11 @@ class Endpoint:
                 out["store_name"] = tag[0]
         else:
             out = {"name": desired["name"]}
-            if tag:
+            if not create and current is not None and desired.get("tag") == current.get("tag"):
+                pass  # price unchanged: leave it (and whether it is a sale price) as it is
+            elif tag:
                 out["store"], out["price"] = (tag[0] or "")[:60] or None, tag[1]
+                out["price_is_sale"] = True  # LifeHub's label is an offer price
             elif "tag" in desired and not create:
                 out["price"] = None  # the price was dropped elsewhere; keep the store
         if not create:
@@ -186,7 +189,7 @@ class Endpoint:
                 "PATCH" if self.kind == "pantry" else "PUT",
                 f"{self.url}/api/shopping/{item['id']}",
                 headers=headers,
-                json=self.body(desired, create=False),
+                json=self.body(desired, create=False, current=item),
             )
             response.raise_for_status()
 

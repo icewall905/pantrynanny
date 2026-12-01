@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { enrichItems, groupEntries, entriesTotal } from './list'
-import { estimateOf, lineTotal, parsePrice, sumLines } from './prices'
+import { estimateOf, lineTotal, ownPrice, parsePrice, sumLines } from './prices'
 
 const item = (over: Record<string, unknown>) => ({ id: String(Math.random()), name: 'Skyr', checked: false, quantity: 1, unit: null, ...over })
 
@@ -55,5 +55,31 @@ describe('parsePrice', () => {
     expect(parsePrice('')).toBeNull()
     expect(parsePrice('abc')).toBeUndefined()
     expect(parsePrice('-3')).toBeUndefined()
+  })
+})
+
+describe('sale_ended', () => {
+  const ended = { quantity: 2, unit: null, price: 9, price_is_sale: true, sale_ended: true, estimated_price: 15, line_total: 30 }
+  it('ignores the old sale price and uses the estimate', () => {
+    expect(ownPrice(ended)).toBeNull()
+    expect(estimateOf(ended, null)).toEqual({ price: 15, verified: false })
+    expect(lineTotal(ended, null)).toEqual({ value: 30, estimated: true })
+    expect(lineTotal({ ...ended, line_total: undefined }, null)).toEqual({ value: 30, estimated: true })
+  })
+  it('keeps the sale price while the sale runs', () => {
+    const live = { ...ended, sale_ended: false, line_total: 18 }
+    expect(ownPrice(live)).toBe(9)
+    expect(estimateOf(live, 9)).toBeNull()
+    expect(lineTotal(live, 9)).toEqual({ value: 18, estimated: false })
+  })
+  it('enrichItems drops price and tag price, keeps the old price for display, totals use the estimate', () => {
+    const entries = enrichItems(
+      [item({ name: 'Skyr (Lidl - 12kr)', price: 9, sale_ended: true, estimated_price: 15, line_total: 15 }), item({ price: 9, line_total: 9 })],
+      [],
+    )
+    expect(entries[0].price).toBeNull()
+    expect(entries[0].oldSalePrice).toBe(9)
+    expect(entries[1].price).toBe(9)
+    expect(entriesTotal(entries)).toEqual({ value: 24, estimated: true })
   })
 })

@@ -397,6 +397,10 @@ class ShoppingItem(Base):
     price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     offer_id: Mapped[uuid.UUID | None] = _fk("offers.id", nullable=True, ondelete="SET NULL")
     offer_valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # `price` is a sale price (an offer, or LifeHub's offer label): it ends with the offer.
+    price_is_sale: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     checked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(16), default="manual", server_default="manual")

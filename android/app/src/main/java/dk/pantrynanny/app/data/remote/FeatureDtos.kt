@@ -85,8 +85,12 @@ data class ShoppingItemDto(
     /** Server estimate (only when [price] is null). */
     @SerialName("estimated_price")
     @Serializable(with = dk.pantrynanny.app.domain.offers.FlexibleDouble::class) val estimatedPrice: Double? = null,
-    /** 'offer' | 'manual' | 'verified' | 'web' | 'offers' | 'ai' | null. */
+    /** 'offer' (current sale price) | 'manual' | 'verified' | 'web' | 'offers' | 'ai' | null. */
     @SerialName("price_source") val priceSource: String? = null,
+    /** [price] is a sale price taken from an offer. Read-only: never sent back. */
+    @SerialName("price_is_sale") val priceIsSale: Boolean = false,
+    /** The sale behind [price] is over: [price] is stale, the server estimate stands in for it. */
+    @SerialName("sale_ended") val saleEnded: Boolean = false,
     @SerialName("line_total")
     @Serializable(with = dk.pantrynanny.app.domain.offers.FlexibleDouble::class) val lineTotal: Double? = null,
     /** PantryNanny offer uuid the item was added from. */

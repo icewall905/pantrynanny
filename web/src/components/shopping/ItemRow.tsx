@@ -146,7 +146,7 @@ export function ItemRow({
         >
           {entry.title}
         </button>
-        {(store || entry.price != null || estimate || entry.ended || soon || deal || note) && (
+        {(store || entry.price != null || entry.oldSalePrice != null || estimate || entry.ended || soon || deal || note) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
             {store && <StoreBadge store={store} logo={logos.get(store)} />}
             {entry.price != null && (
@@ -159,6 +159,11 @@ export function ItemRow({
               >
                 {formatKr(entry.price)} kr
               </button>
+            )}
+            {entry.oldSalePrice != null && (
+              <span className="text-ink-500 line-through" title={t('shopping.saleEnded')}>
+                {formatKr(entry.oldSalePrice)} kr
+              </span>
             )}
             {estimate && (
               <button

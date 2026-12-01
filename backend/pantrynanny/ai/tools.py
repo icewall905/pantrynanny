@@ -306,13 +306,15 @@ async def get_low_stock_items(ctx: ToolContext, a: NoArgs) -> dict:
 
 
 def _price_fields(o) -> dict:
-    est = o.price if o.price is not None else o.estimated_price
+    own = o.price if o.price is not None and not o.sale_ended else None
+    est = own if own is not None else o.estimated_price
     if est is None:
-        return {}
+        return {"sale_ended": True} if o.sale_ended else {}
     return {
         "price": _qty(est),
         "price_source": o.price_source,
         "line_total": _qty(o.line_total),
+        **({"sale_ended": True} if o.sale_ended else {}),
     }
 
 
@@ -325,7 +327,8 @@ async def get_shopping_list(ctx: ToolContext, a: ShoppingListArgs) -> dict:
         rows = [
             r
             for r in rows
-            if priced[r.id].price is None and priced[r.id].price_source in (None, "ai")
+            if (priced[r.id].price is None or priced[r.id].sale_ended)
+            and priced[r.id].price_source in (None, "ai")
         ]
     end = a.offset + a.limit
     page = rows[a.offset : end]

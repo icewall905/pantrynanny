@@ -158,6 +158,10 @@ export interface ShoppingItem {
   price?: number | null
   /** guess when `price` is null */
   estimated_price?: number | null
+  /** `price` is a sale price (from an offer) */
+  price_is_sale?: boolean
+  /** the sale behind `price` is over: ignore `price`, the server estimates instead */
+  sale_ended?: boolean
   price_source?: 'offer' | 'manual' | 'verified' | 'web' | 'offers' | 'ai' | null
   /** price (or estimate) x quantity for pieces/packages, else the price */
   line_total?: number | null

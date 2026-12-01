@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Trash2 } from 'lucide-react'
 import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
-import { capitalize, estimateOf, formatKr, parsePrice, ICONS, langOf, offerValidity, searchOffers, validityText, type Entry, type IndexedOffer } from '../../lib/offers'
+import { capitalize, estimateOf, ownPrice, formatKr, parsePrice, ICONS, langOf, offerValidity, searchOffers, validityText, type Entry, type IndexedOffer } from '../../lib/offers'
 import { Button, Field, Input, Modal } from '../ui'
 import { cn } from '../../lib/format'
 import { ItemIcon, OfferImage } from './ItemRow'
@@ -36,7 +36,7 @@ export function EditItemDialog({
   const [icon, setIcon] = useState(entry.item.icon ?? '')
   const [note, setNote] = useState(entry.item.note ?? '')
   const estimate = estimateOf(entry.item, entry.price)
-  const [price, setPrice] = useState(entry.item.price != null ? String(entry.item.price).replace('.', ',') : '')
+  const [price, setPrice] = useState(ownPrice(entry.item) != null ? String(ownPrice(entry.item)).replace('.', ',') : '')
   const [normal, setNormal] = useState(!!estimate)
   const parsedPrice = parsePrice(price)
   const featured = entry.offer ?? entry.deal

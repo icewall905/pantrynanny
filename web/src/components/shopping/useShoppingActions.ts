@@ -9,7 +9,7 @@ import { ApiError, del, isNetworkError, patch, post } from '../../api/client'
 import { keys } from '../../api/queries'
 import type { ShoppingItem } from '../../api/types'
 import { useAddOfferToList, useLinkShoppingItemToOffer, type Offer } from '../../api/offers'
-import { ANY_STORE_VALUE, formatKr, offerListKey, parseItemName } from '../../lib/offers'
+import { ANY_STORE_VALUE, formatKr, ownPrice, offerListKey, parseItemName } from '../../lib/offers'
 import { useToast } from '../Toast'
 
 /** Same item for duplicate detection: tag stripped, case and spacing ignored. */
@@ -215,13 +215,13 @@ export function useShoppingActions() {
       // A tagged name ("Skyr (Lidl - 12kr)") carries store and price: keep them when the tag goes.
       if (parsed.tagged) {
         body.store = c.store ?? ANY_STORE_VALUE
-        if (item.price == null && parsed.price != null) body.price = parsed.price
+        if (ownPrice(item) == null && !item.sale_ended && parsed.price != null) body.price = parsed.price
       }
     }
     if (c.store !== shownStore) body.store = c.store ?? (impliesStore ? ANY_STORE_VALUE : null)
     if ((c.icon ?? '') !== (item.icon ?? '')) body.icon = c.icon
     if ((c.note ?? '') !== (item.note ?? '')) body.note = c.note
-    if (c.price !== undefined && (c.price !== (item.price ?? null) || (c.price != null && c.saveAsNormal))) {
+    if (c.price !== undefined && (c.price !== ownPrice(item) || (c.price != null && c.saveAsNormal))) {
       body.price = c.price
       if (c.price != null && c.saveAsNormal) body.save_as_normal = true
     }
@@ -236,7 +236,7 @@ export function useShoppingActions() {
 
   /** Set (or clear) the price from the row; `saveAsNormal` also keeps it as the verified normal price. */
   const setPrice = async (item: ShoppingItem, price: number | null, saveAsNormal: boolean) => {
-    if (price === (item.price ?? null)) {
+    if (price === ownPrice(item)) {
       if (!(saveAsNormal && price != null)) return
     }
     const body: Record<string, unknown> = { price }

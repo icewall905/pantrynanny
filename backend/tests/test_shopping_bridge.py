@@ -348,13 +348,19 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             await life.update(rows["4"], desired)
             await pantry.create(desired)
             await pantry.update(prow, {**desired, "tag": None})
+            # same tag as PantryNanny already has (e.g. only checked): price fields untouched,
+            # so a user's own price is never re-flagged as a sale price
+            await pantry.update(prow, {**desired, "tag": ["Rema", 20.0]})
         bodies = [json.loads(r.content) for r in requests if r.method != "GET"]
         self.assertEqual(bodies[0], {"name": "Te (Rema - 20kr)", "store_name": "Rema"})
         self.assertEqual(
             bodies[1], {"name": "Te (Rema - 20kr)", "store_name": "Rema", "checked": True}
         )
-        self.assertEqual(bodies[2], {"name": "Te", "store": "Rema", "price": 20.0})
+        self.assertEqual(
+            bodies[2], {"name": "Te", "store": "Rema", "price": 20.0, "price_is_sale": True}
+        )
         self.assertEqual(bodies[3], {"name": "Te", "price": None, "checked": True})
+        self.assertEqual(bodies[4], {"name": "Te", "checked": True})
 
 
 class LifeFake(FakeEndpoint):

@@ -32,6 +32,7 @@
   "dealHint": "På tilbud i {{store}} {{price}} kr",
   "dealHere": "På tilbud her {{price}} kr",
   "useDeal": "Kobl {{name}} til tilbuddet i {{store}} til {{price}} kr",
+  "saleEnded": "Tilbuddet er udløbet",
   "offerEnded": "Tilbuddet er slut",
   "deleteItem": "Slet {{name}}",
   "deleted": "{{name}} er slettet",
