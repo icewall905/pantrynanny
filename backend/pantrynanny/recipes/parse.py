@@ -59,9 +59,13 @@ OPTIONAL_RE = re.compile(
     r"(?!\w)",
     re.IGNORECASE,
 )
-_NUM = r"\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?"
+# "1 1/2", "1 and 2/3" / "1 og 2/3", "1/2", "1.5" / "1,5", ".5" (a leading-decimal amount)
+_NUM = r"\d+\s+(?:(?:and|og)\s+)?\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?|[.,]\d+"
 QTY_RE = re.compile(rf"^\s*(?P<a>{_NUM})(?:\s*(?:-|–|til|to)\s*(?P<b>{_NUM}))?\s*", re.IGNORECASE)
-UNIT_RE = re.compile(r"^(?P<u>[^\W\d_]+)\.?(?=\s|$|,)", re.UNICODE)
+UNIT_RE = re.compile(r"^(?P<u>[^\W\d_]+)\.?(?=\s|$|,|/)", re.UNICODE)
+# the other system's amount right after the unit: "180 g/ 6 oz chicken", "1 cup / 240 ml milk"
+ALT_RE = re.compile(rf"^\s*/\s*(?:{_NUM})\s*(?P<u>[^\W\d_]+)\.?(?=\s|$|,)", re.IGNORECASE)
+_VULGAR = re.compile(r"(\d)([\u00bc-\u00be\u2150-\u215e])")
 LEADING_OF = re.compile(r"^(of|af)\s+", re.IGNORECASE)
 
 
@@ -76,7 +80,7 @@ class ParsedIngredient:
 
 
 def _num(s: str) -> Decimal:
-    s = s.strip().replace(",", ".")
+    s = re.sub(r"\b(?:and|og)\b", " ", s.strip().replace(",", "."), flags=re.IGNORECASE)
     total = Decimal(0)
     for part in s.split():
         if "/" in part:
@@ -88,6 +92,7 @@ def _num(s: str) -> Decimal:
 
 
 def clean_text(s: str) -> str:
+    s = _VULGAR.sub(r"\1 \2", s)  # "1½": NFKC alone would make it "11⁄2"
     s = unicodedata.normalize("NFKC", s).replace("\u2044", "/")  # "½" -> "1⁄2" -> "1/2"
     return re.sub(r"\s+", " ", s).strip()
 
@@ -99,20 +104,27 @@ def parse_line(line: str) -> ParsedIngredient:
         s = re.sub(rf"(\d)\s*{k}", rf"\1 {v}", s).replace(k, v)
     s = re.sub(r"^[-•*·–]\s*", "", s)
     optional = bool(OPTIONAL_RE.search(s))
-    s = OPTIONAL_RE.sub("", s).strip(" ,;:.")
+    s = OPTIONAL_RE.sub("", s).strip(" ,;:")
+    s = re.sub(r"^\.+(?!\d)|\.+$", "", s).strip(" ,;:")  # keep the dot of ".5 cup"
 
     quantity: Decimal | None = None
     m = QTY_RE.match(s)
     if m:
         a = _num(m.group("a"))
         b = _num(m.group("b")) if m.group("b") else None
-        quantity = max(a, b) if b is not None else a  # a range: plan for the larger amount
+        if b is not None and b < 1 <= a and "/" in m.group("b") and "/" not in m.group("a"):
+            quantity = a + b  # "1-1/2 cups" is one and a half, not a range
+        else:
+            quantity = max(a, b) if b is not None else a  # a range: plan for the larger amount
         s = s[m.end() :]
     unit: str | None = None
     m = UNIT_RE.match(s)
     if m and m.group("u").lower() in UNITS:
         unit = UNITS[m.group("u").lower()]
         s = s[m.end() :].lstrip(". ")
+        m = ALT_RE.match(s)
+        if m and m.group("u").lower() in UNITS:
+            s = s[m.end() :].lstrip(". ")
     s = LEADING_OF.sub("", s)
 
     note_parts: list[str] = []
