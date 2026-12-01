@@ -38,7 +38,7 @@ the header `Authorization: Bearer <token>`.
 | `list_categories_and_locations` | valid category and location names |
 | `search_inventory`, `list_inventory_by_location`, `get_product_details` | stock |
 | `list_expiring_products`, `get_low_stock_items`, `get_running_out` | what needs attention |
-| `get_shopping_list` | open shopping-list items |
+| `get_shopping_list` | `needs_price?`, `offset?`, `limit?` (1–100, default 40) — open shopping-list items with `price`, `price_source`, `line_total`; `count` = all matching items; follow `next_offset` until it is absent (a page can be shorter than `limit` when it hits the size cap). `needs_price: true` = only items with no price or only an AI guess |
 | `get_meal_plan` | planned meals from today, 1–14 days |
 | `what_can_we_cook` | saved recipes ranked by what is in stock |
 | `list_recipes` | id, title, servings, tags, categories; `query`, `tag`, `without_tag`, `category`, `offset`, `limit` (≤ 100) |
