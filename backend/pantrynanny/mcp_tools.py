@@ -148,16 +148,19 @@ async def list_inventory(ctx: McpContext, a: ListInventoryArgs) -> str:
         ]
     page = views[a.offset : a.offset + a.limit]
     items = [ai_tools._item(v, locs, cats, t.today) for v in page]
-    return _wrap(
-        "list_inventory",
-        {
+    while True:  # shrink the page rather than cut the JSON at MAX_RECIPE_CHARS
+        end = a.offset + len(items)
+        payload = {
             "total": len(views),
             "offset": a.offset,
             "returned": len(items),
-            "next_offset": a.offset + len(items) if a.offset + len(items) < len(views) else None,
+            "next_offset": end if end < len(views) else None,
             "items": items,
-        },
-    )
+        }
+        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
+        if len(text) <= MAX_RECIPE_CHARS - 200 or len(items) <= 1:
+            return _wrap("list_inventory", payload)
+        items = items[: max(1, len(items) * 3 // 4)]
 
 
 async def list_categories_and_locations(ctx: McpContext, a: NoArgs) -> str:

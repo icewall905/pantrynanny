@@ -179,3 +179,15 @@ async def test_rest_inventory_paging(env):
     assert [i["product"]["name"] for i in r.json()] == ["B", "C"]
     r = await env.client.get("/api/inventory", headers=env.member)
     assert len(r.json()) == 3
+
+
+async def test_list_inventory_never_cuts_json(env, monkeypatch):
+    from pantrynanny import mcp_tools
+
+    monkeypatch.setattr(mcp_tools, "MAX_RECIPE_CHARS", 900)
+    for n in range(8):
+        p = await env.product(f"Produkt med et ret langt navn nummer {n}")
+        await env.ops(env.op("add", product_id=p["id"]))
+    page, err = await call(env, env.member, "list_inventory", {"limit": 8})
+    assert not err and 1 <= page["returned"] < 8
+    assert page["next_offset"] == page["returned"]
