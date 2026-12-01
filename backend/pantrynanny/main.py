@@ -39,6 +39,7 @@ from .routers import (
     inventory,
     kitchen,
     locations,
+    mcp,
     meal_plan,
     media,
     offers,
@@ -217,6 +218,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         meal_plan,
         ha,
         offers,
+        mcp,
     ):
         app.include_router(module.router, prefix="/api")
 

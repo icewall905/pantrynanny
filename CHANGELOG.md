@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-01 – MCP server for agents
+
+- `POST /api/mcp` ([docs/mcp.md](docs/mcp.md)): agents read stock, expiring food, the shopping list, the
+  meal plan and saved recipes, and can add/remove recipe tags (`set_recipe_tags`, full-scope token only).
+  Bearer device tokens only; a read-scope token may POST to this one path.
+
 ## 2026-11-30 – web: offers, new shopping list and a choosable bottom bar
 
 - **Tilbud** page on the web (Gennemse · Deals · Gemt), the same as on Android: search with typo tolerance,

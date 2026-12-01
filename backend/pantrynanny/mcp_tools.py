@@ -1,0 +1,243 @@
+"""Tools served to outside agents over MCP (``POST /api/mcp``).
+
+The read-only pantry tools of the in-app assistant (``ai.tools``) plus recipe tools: list and
+read recipes, and one narrow write, ``set_recipe_tags``, for agents that label recipes (e.g.
+"high-protein"). The write needs a full-scope token. Every result is household scoped and
+wrapped as untrusted data, like the assistant's tools.
+"""
+
+import json
+import uuid
+from collections import Counter
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import Field, ValidationError, field_validator
+from sqlalchemy import select
+
+from .ai import tools as ai_tools
+from .ai.tools import NoArgs, ToolContext, _Args, _strip_titles, clean, wrap_untrusted
+from .errors import AppError
+from .models import Recipe
+from .schemas.recipes import _labels
+from .services import recipes as recipe_svc
+
+MAX_RECIPE_CHARS = 40_000
+MAX_TAGS = 20
+
+
+class ToolError(Exception):
+    """Reported to the agent as an MCP tool error (``isError: true``)."""
+
+
+@dataclass(slots=True)
+class McpContext:
+    tool: ToolContext
+    read_only: bool
+
+
+# --------------------------------------------------------------------------- argument schemas
+
+
+class ListRecipesArgs(_Args):
+    query: str | None = Field(default=None, max_length=100, description="Text in title/tags")
+    tag: str | None = Field(default=None, max_length=40, description="Only recipes with this tag")
+    without_tag: str | None = Field(
+        default=None, max_length=40, description="Only recipes WITHOUT this tag"
+    )
+    category: str | None = Field(default=None, max_length=40, description="Only this category")
+    offset: int = Field(default=0, ge=0, le=100_000)
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+class RecipeIdArgs(_Args):
+    recipe_id: uuid.UUID = Field(description="Recipe UUID from list_recipes")
+
+
+class SetTagsArgs(_Args):
+    recipe_id: uuid.UUID = Field(description="Recipe UUID from list_recipes")
+    add: list[str] = Field(default_factory=list, max_length=MAX_TAGS, description="Tags to add")
+    remove: list[str] = Field(
+        default_factory=list, max_length=MAX_TAGS, description="Tags to remove (any case)"
+    )
+
+    _clean = field_validator("add", "remove")(_labels)
+
+
+# --------------------------------------------------------------------------- tools
+
+
+def _wrap(name: str, payload: Any) -> str:
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
+    return wrap_untrusted(name, text[:MAX_RECIPE_CHARS])
+
+
+async def list_recipes(ctx: McpContext, a: ListRecipesArgs) -> str:
+    stmt = recipe_svc._search(
+        select(Recipe.id, Recipe.title, Recipe.servings, Recipe.tags, Recipe.categories),
+        ctx.tool.household_id,
+        a.query,
+    )
+    rows = (await ctx.tool.session.execute(stmt.order_by(Recipe.title, Recipe.id))).all()
+    rows = recipe_svc.filter_labels(
+        rows, [a.tag] if a.tag else None, [a.category] if a.category else None
+    )
+    if a.without_tag:
+        skip = a.without_tag.strip().lower()
+        rows = [r for r in rows if skip not in {t.lower() for t in r.tags or []}]
+    page = rows[a.offset : a.offset + a.limit]
+    return _wrap(
+        "list_recipes",
+        {
+            "total": len(rows),
+            "offset": a.offset,
+            "returned": len(page),
+            "items": [
+                {
+                    "id": str(r.id),
+                    "title": clean(r.title, 200),
+                    "servings": r.servings,
+                    "tags": [clean(t, 40) for t in r.tags or []],
+                    "categories": [clean(c, 40) for c in r.categories or []],
+                }
+                for r in page
+            ],
+        },
+    )
+
+
+async def _recipe(ctx: McpContext, rid: uuid.UUID) -> Recipe:
+    try:
+        return await recipe_svc.get_recipe(ctx.tool.session, ctx.tool.household_id, rid)
+    except AppError as e:
+        raise ToolError(e.detail) from e
+
+
+async def get_recipe(ctx: McpContext, a: RecipeIdArgs) -> str:
+    out = recipe_svc.recipe_out(await _recipe(ctx, a.recipe_id))
+    return _wrap("get_recipe", out.model_dump(mode="json", exclude={"image_url"}))
+
+
+async def list_recipe_tags(ctx: McpContext, a: NoArgs) -> str:
+    rows = await ctx.tool.session.scalars(
+        select(Recipe.tags).where(
+            Recipe.household_id == ctx.tool.household_id, Recipe.deleted_at.is_(None)
+        )
+    )
+    counts = Counter(t for tags in rows for t in tags or [])
+    items = [{"tag": clean(t, 40), "count": n} for t, n in counts.most_common()]
+    return _wrap("list_recipe_tags", {"items": items})
+
+
+async def set_recipe_tags(ctx: McpContext, a: SetTagsArgs) -> str:
+    if ctx.read_only:
+        raise ToolError("This token can only read; set_recipe_tags needs a full-scope token")
+    r = await _recipe(ctx, a.recipe_id)
+    drop = {t.lower() for t in a.remove}
+    tags = [t for t in r.tags or [] if t.lower() not in drop]
+    have = {t.lower() for t in tags}
+    for t in a.add:
+        if t.lower() not in have:
+            have.add(t.lower())
+            tags.append(t)
+    if len(tags) > MAX_TAGS:
+        raise ToolError(f"A recipe can have at most {MAX_TAGS} tags")
+    if tags != list(r.tags or []):
+        r.tags = tags
+        r.version += 1
+        r.updated_at = datetime.now(UTC)
+        await ctx.tool.session.commit()
+    return _wrap("set_recipe_tags", {"id": str(r.id), "title": clean(r.title, 200), "tags": tags})
+
+
+# --------------------------------------------------------------------------- registry
+
+
+@dataclass(frozen=True, slots=True)
+class McpTool:
+    name: str
+    description: str
+    args: type[_Args]
+    fn: Any  # async (McpContext, args) -> str
+    read_only: bool = True
+
+
+def _from_assistant(t: ai_tools.Tool) -> McpTool:
+    async def fn(ctx: McpContext, a: _Args) -> str:
+        return wrap_untrusted(t.name, ai_tools._cap(await t.fn(ctx.tool, a)))
+
+    return McpTool(t.name, t.description, t.args, fn)
+
+
+TOOLS: dict[str, McpTool] = {
+    t.name: t
+    for t in (
+        *(_from_assistant(t) for n, t in ai_tools.TOOLS.items() if not n.startswith("propose_")),
+        McpTool(
+            "list_recipes",
+            "List saved recipes (id, title, servings, tags, categories), title order, paged "
+            "with offset/limit. Filter by text, tag, category, or recipes missing a tag.",
+            ListRecipesArgs,
+            list_recipes,
+        ),
+        McpTool(
+            "get_recipe",
+            "Full recipe: description, servings, ingredient lines with quantity/unit, steps, "
+            "tags, categories.",
+            RecipeIdArgs,
+            get_recipe,
+        ),
+        McpTool(
+            "list_recipe_tags",
+            "All tags used on saved recipes, with how many recipes have each.",
+            NoArgs,
+            list_recipe_tags,
+        ),
+        McpTool(
+            "set_recipe_tags",
+            "Add and/or remove tags on one recipe (case-insensitive, keeps other tags). "
+            "Needs a full-scope token.",
+            SetTagsArgs,
+            set_recipe_tags,
+            read_only=False,
+        ),
+    )
+}
+
+
+def tool_list() -> list[dict[str, Any]]:
+    out = []
+    for t in TOOLS.values():
+        schema = _strip_titles(t.args.model_json_schema())
+        schema.setdefault("properties", {})
+        schema.pop("additionalProperties", None)
+        out.append(
+            {
+                "name": t.name,
+                "description": t.description,
+                "inputSchema": schema,
+                "annotations": {"readOnlyHint": t.read_only, "destructiveHint": False},
+            }
+        )
+    return out
+
+
+async def call_tool(ctx: McpContext, name: str, arguments: Any) -> tuple[str, bool]:
+    """Run one tool; returns (text, is_error)."""
+    tool = TOOLS.get(name)
+    if tool is None:
+        return f"Unknown tool: {clean(name, 60)}", True
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return "arguments must be an object", True
+    try:
+        args = tool.args.model_validate(arguments)
+    except ValidationError as e:
+        msg = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:3])
+        return f"Invalid arguments: {clean(msg, 300)}", True
+    try:
+        return await tool.fn(ctx, args), False
+    except ToolError as e:
+        return str(e), True

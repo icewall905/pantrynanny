@@ -186,6 +186,10 @@ _KIOSK_ALLOW: list[tuple[frozenset[str], re.Pattern[str]]] = [
 ]
 
 
+# POSTs a read-scope token may make: logout, and MCP (whose write tools check the scope)
+READ_TOKEN_POST_OK = frozenset({"/api/auth/logout", "/api/mcp"})
+
+
 def kiosk_allowed(method: str, path: str) -> bool:
     return any(method in m and p.match(path) for m, p in _KIOSK_ALLOW)
 
@@ -257,7 +261,7 @@ async def get_principal(
     )
     if principal.is_kiosk and not kiosk_allowed(request.method, request.url.path):
         raise forbidden("Not allowed for kiosk devices", "kiosk_forbidden")
-    if principal.read_only and unsafe and request.url.path != "/api/auth/logout":
+    if principal.read_only and unsafe and request.url.path not in READ_TOKEN_POST_OK:
         raise forbidden("This token can only read", "read_only_token")
 
     if ts - sess.last_used_at >= TOUCH_INTERVAL:

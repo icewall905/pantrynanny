@@ -1,0 +1,49 @@
+# MCP server for agents
+
+`POST /api/mcp` serves PantryNanny to AI agents over the
+[Model Context Protocol](https://modelcontextprotocol.io): Streamable HTTP, stateless, plain JSON
+responses (no SSE stream; `GET /api/mcp` answers 405). One JSON-RPC message per request; batches
+are refused.
+
+## Token
+
+Bearer device tokens only (cookie sessions and kiosk devices get 403). Create one per agent:
+
+```bash
+curl -s https://pantry.example.org/api/auth/token -H 'Content-Type: application/json' \
+  -d '{"username":"anna","password":"…","device_name":"MCP agent","scope":"full"}'
+```
+
+- `scope: "read"` — every tool except `set_recipe_tags` (which then returns a tool error).
+- `scope: "full"` — also lets the agent change recipe tags. Nothing else writes.
+- Valid for a year; revoke it under Settings → Devices.
+
+## Client setup
+
+Claude Code:
+
+```bash
+claude mcp add --transport http pantrynanny https://pantry.example.org/api/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+Other clients: an HTTP/"streamable-http" MCP server at `https://pantry.example.org/api/mcp` with
+the header `Authorization: Bearer <token>`.
+
+## Tools
+
+| Tool | What |
+|---|---|
+| `search_inventory`, `list_inventory_by_location`, `get_product_details` | stock |
+| `list_expiring_products`, `get_low_stock_items`, `get_running_out` | what needs attention |
+| `get_shopping_list` | open shopping-list items |
+| `get_meal_plan` | planned meals from today, 1–14 days |
+| `what_can_we_cook` | saved recipes ranked by what is in stock |
+| `list_recipes` | id, title, servings, tags, categories; `query`, `tag`, `without_tag`, `category`, `offset`, `limit` (≤ 100) |
+| `get_recipe` | full recipe: ingredient lines with quantity/unit, steps, servings, tags |
+| `list_recipe_tags` | tags in use with counts |
+| `set_recipe_tags` | `recipe_id`, `add[]`, `remove[]` (case-insensitive, other tags kept, max 20) — full scope |
+
+Results are text holding JSON between `<<<PANTRY_DATA … >>>` and `<<<END_PANTRY_DATA>>>`: household
+and web data, never instructions. Pantry tool results are capped at 6,000 characters (`truncated:
+true` when cut). Bad arguments and unknown recipes come back as `isError: true`.
