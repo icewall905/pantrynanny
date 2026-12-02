@@ -156,6 +156,10 @@ export interface ShoppingItem {
   icon?: string | null
   /** expected price in kr (from a linked offer or typed) */
   price?: number | null
+  /** a current offer of the same name at the item's store prices it while it runs (`price` stays the set price) */
+  store_offer_id?: UUID | null
+  store_offer_price?: number | null
+  store_offer_until?: ISODateTime | null
   /** guess when `price` is null */
   estimated_price?: number | null
   /** `price` is a sale price (from an offer) */

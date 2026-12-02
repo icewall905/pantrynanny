@@ -301,6 +301,53 @@ async def link_sale_prices(
     return linked
 
 
+async def store_offer_prices(
+    session: AsyncSession, items: list[ShoppingItem]
+) -> dict[uuid.UUID, tuple[uuid.UUID, Decimal, datetime | None]]:
+    """Open items with a store and no live linked offer, priced by a current offer of the same name
+    at that store: item id -> (offer id, price, last day). The cheapest such offer wins. Read-time
+    only: the item keeps its own (set) price for when the offer is over."""
+    from ..models import Offer
+
+    today = today_start()
+    wanted = [
+        i
+        for i in items
+        if not i.checked
+        and i.store
+        and i.store.strip() not in ("", "*")
+        and (i.offer_id is None or sale_ended(i, today))
+    ]
+    if not wanted:
+        return {}
+    stores = {norm_text(i.store) for i in wanted}
+    now = datetime.now(UTC)
+    rows = await session.execute(
+        select(
+            Offer.id, Offer.product_name, Offer.store_name, Offer.price, Offer.validity_end
+        ).where(
+            func.lower(func.regexp_replace(func.trim(Offer.store_name), r"\s+", " ", "g")).in_(
+                stores
+            ),
+            Offer.price > 0,
+            or_(Offer.validity_start.is_(None), Offer.validity_start <= now),
+            or_(Offer.validity_end.is_(None), Offer.validity_end >= today),
+        )
+    )
+    best: dict[tuple[str, str], tuple[uuid.UUID, Decimal, datetime | None]] = {}
+    for oid, name, store, price, end in rows.all():
+        k = (name_key(name), norm_text(store))
+        cur = best.get(k)
+        if cur is None or price < cur[1]:
+            best[k] = (oid, price, end)
+    out = {}
+    for it in wanted:
+        hit = best.get((name_key(it.name), norm_text(it.store)))
+        if hit is not None:
+            out[it.id] = hit
+    return out
+
+
 async def add_from_offer(
     session: AsyncSession, household_id: uuid.UUID, offer_id: uuid.UUID
 ) -> tuple[ShoppingItem, bool]:

@@ -253,9 +253,10 @@ async def decorate(
     """Serialise items with estimated_price / price_source / line_total (one estimates call).
     Names without any estimate are queued for the AI when ``app`` is given."""
     from ..schemas.shopping import ShoppingItemOut
-    from .shopping import sale_ended, today_start
+    from .shopping import sale_ended, store_offer_prices, today_start
 
     est = await estimates_for(session, household_id, items)
+    at_store = await store_offer_prices(session, items)
     today = today_start()
     out: list[ShoppingItemOut] = []
     missing: list[str] = []
@@ -263,7 +264,14 @@ async def decorate(
         o = ShoppingItemOut.model_validate(it)
         o.sale_ended = sale_ended(it, today)
         own = it.price if it.price is not None and not o.sale_ended else None
-        if own is not None:
+        hit = at_store.get(it.id)
+        if hit is not None:
+            # a current offer at the item's store beats its set price (which stays in `price`)
+            o.store_offer_id, o.store_offer_price, o.store_offer_until = hit
+            o.estimated_price = None
+            own = hit[1]
+            o.price_source = "offer"
+        elif own is not None:
             o.price_source = "offer" if it.price_is_sale else "manual"
         elif it.id in est:
             o.estimated_price, o.price_source = est[it.id]

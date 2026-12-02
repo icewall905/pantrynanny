@@ -37,6 +37,10 @@ data class ListItem(
     val lineTotal: Double? = null,
     /** [price] is an old sale price whose offer is over; treated as if there were no price. */
     val saleEnded: Boolean = false,
+    /** Current offer of the same name at [store] (server); it beats [price] while it runs. */
+    val storeOfferId: String? = null,
+    val storeOfferPrice: Double? = null,
+    val storeOfferUntil: String? = null,
 )
 
 // Offers in LifeHub add items as "Name (Store - 12.50kr)"; split that back into its parts.
@@ -199,21 +203,23 @@ fun enrichItems(
     return items.map { item ->
         val parsed = parseItemName(item.name)
         val linked = item.offerId?.let { index.byId[it] }
-        val offer = linked ?: if (parsed.tagged && parsed.store != null) {
+        val storeOffer = item.storeOfferPrice != null
+        val offer = linked ?: (if (storeOffer) item.storeOfferId?.let { index.byId[it] } else null) ?: if (parsed.tagged && parsed.store != null) {
             index.byNameStore[nameStoreKey(normalize(parsed.title), parsed.store)]
         } else null
         val store = if (item.store == ANY_STORE_VALUE) null
         else item.store?.ifBlank { null } ?: parsed.store ?: offer?.storeName?.ifBlank { null }
         val deal = if (offer == null && store == null && offers.isNotEmpty()) index.findDeal(parsed.title, atStore) else null
         val aisle = iconAisle(item.icon) ?: classifyAisle(parsed.title, offer?.aiAisle)
-        val v = offer?.validity(today) ?: item.offerValidUntil?.takeIf { item.offerId != null }?.let { validity(null, it, today) }
+        val v = offer?.validity(today)
+            ?: (if (storeOffer) item.storeOfferUntil else item.offerValidUntil?.takeIf { item.offerId != null })?.let { validity(null, it, today) }
         // Browse only lists current and upcoming offers: a linked offer that is gone has ended.
-        val vanished = v == null && item.offerId != null && linked == null && offers.isNotEmpty()
-        val ownPrice = if (item.saleEnded) null else item.price
+        val vanished = !storeOffer && v == null && item.offerId != null && linked == null && offers.isNotEmpty()
+        val ownPrice = item.storeOfferPrice ?: if (item.saleEnded) null else item.price
         val price = ownPrice ?: (if (item.saleEnded) null else parsed.price) ?: offer?.price
         val estimate = if (price == null) item.estimatedPrice else null
         val lineTotal = when {
-            ownPrice != null -> item.lineTotal ?: item.price
+            ownPrice != null -> item.lineTotal ?: ownPrice
             price != null -> price // local offer / tag price: offer precedence over an estimate
             else -> item.lineTotal ?: estimate
         }
@@ -230,7 +236,11 @@ fun enrichItems(
             validity = v,
             lineTotal = lineTotal,
             estimate = estimate,
-            endedPrice = if (item.saleEnded) item.price else null,
+            endedPrice = when {
+                item.saleEnded -> item.price
+                storeOffer -> item.price?.takeIf { it != item.storeOfferPrice }
+                else -> null
+            },
         )
     }
 }

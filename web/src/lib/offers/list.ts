@@ -21,7 +21,7 @@ export type ListItem = Pick<ShoppingItem, 'id' | 'name' | 'checked'> &
   Partial<
     Pick<
       ShoppingItem,
-      'store' | 'price' | 'offer_id' | 'offer_valid_until' | 'icon' | 'created_at' | 'quantity' | 'unit' | 'estimated_price' | 'price_source' | 'line_total' | 'price_is_sale' | 'sale_ended'
+      'store' | 'price' | 'store_offer_id' | 'store_offer_price' | 'store_offer_until' | 'offer_id' | 'offer_valid_until' | 'icon' | 'created_at' | 'quantity' | 'unit' | 'estimated_price' | 'price_source' | 'line_total' | 'price_is_sale' | 'sale_ended'
     >
   >
 
@@ -69,9 +69,9 @@ export interface Entry<T extends ListItem = ListItem> {
   item: T
   /** Display name (tag stripped, capitalised). */
   title: string
-  /** Item price, else the tag's, else the linked offer's. */
+  /** Current offer at the item's store, else item price, else the tag's, else the linked offer's. */
   price: number | null
-  /** The ended sale price (shown struck through), else null. */
+  /** The ended sale price, or the set price a store offer beats (shown struck through), else null. */
   oldSalePrice: number | null
   /** null = any store. */
   store: string | null
@@ -161,8 +161,11 @@ export function enrichItems<T extends ListItem>(
   return items.map((item) => {
     const parsed = parseItemName(item.name)
     const linked = item.offer_id ? (index.byId.get(item.offer_id) ?? null) : null
+    const storeOffer = item.store_offer_price != null
+    const atStoreOffer = storeOffer && item.store_offer_id ? index.byId.get(item.store_offer_id) : undefined
     const offer =
       linked ??
+      atStoreOffer ??
       (parsed.tagged && parsed.store
         ? (index.byNameStore.get(nameStoreKey(normalize(parsed.title), parsed.store)) ?? null)
         : null)
@@ -177,16 +180,25 @@ export function enrichItems<T extends ListItem>(
     const aisle = iconAisle(item.icon) ?? classifyAisle(parsed.title, offer?.ai_aisle)
     const v = offer
       ? offerValidity(offer, today)
-      : item.offer_id && item.offer_valid_until
-        ? validity(null, item.offer_valid_until, today)
-        : null
+      : storeOffer && item.store_offer_until
+        ? validity(null, item.store_offer_until, today)
+        : item.offer_id && item.offer_valid_until
+          ? validity(null, item.offer_valid_until, today)
+          : null
     // Browse only lists current and upcoming offers: a linked offer that is gone has ended.
-    const vanished = v == null && !!item.offer_id && linked == null && offers.length > 0
+    const vanished = !storeOffer && v == null && !!item.offer_id && linked == null && offers.length > 0
     return {
       item,
       title: parsed.title,
-      price: saleEnded ? null : (item.price ?? parsed.price ?? offer?.price ?? null),
-      oldSalePrice: saleEnded ? (item.price ?? null) : null,
+      price: storeOffer ? item.store_offer_price! : saleEnded ? null : (item.price ?? parsed.price ?? offer?.price ?? null),
+      oldSalePrice:
+        storeOffer && !saleEnded
+          ? item.price != null && item.price !== item.store_offer_price
+            ? item.price
+            : null
+          : saleEnded
+            ? (item.price ?? null)
+            : null,
       store,
       storeKey: store ?? ANY_STORE_KEY,
       offer,

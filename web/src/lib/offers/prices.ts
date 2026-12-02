@@ -3,16 +3,21 @@
 import type { ShoppingItem } from '../../api/types'
 
 type PriceFields = Pick<ShoppingItem, 'quantity' | 'unit'> &
-  Partial<Pick<ShoppingItem, 'price' | 'estimated_price' | 'price_source' | 'line_total' | 'price_is_sale' | 'sale_ended'>>
+  Partial<Pick<ShoppingItem, 'price' | 'store_offer_price' | 'estimated_price' | 'price_source' | 'line_total' | 'price_is_sale' | 'sale_ended'>>
 
 /** Weights and volumes are priced as a whole; pieces, packages and unit-less items per piece. */
 export function qtyFactor(item: Pick<ShoppingItem, 'quantity' | 'unit'>): number {
   return item.unit == null || item.unit === 'pcs' || item.unit === 'pkg' ? item.quantity : 1
 }
 
-/** The item's own price; an ended sale price counts as no price. */
+/** The item's own (set) price; an ended sale price counts as no price. */
 export function ownPrice(item: Pick<PriceFields, 'price' | 'sale_ended'>): number | null {
   return item.sale_ended ? null : (item.price ?? null)
+}
+
+/** What the item costs per unit: a current offer at its store, else its own price. */
+export function realPrice(item: Pick<PriceFields, 'price' | 'sale_ended' | 'store_offer_price'>): number | null {
+  return item.store_offer_price ?? ownPrice(item)
 }
 
 export interface LineTotal {
@@ -27,7 +32,7 @@ export interface LineTotal {
  * shown price as is (as before), or the estimate x quantity.
  */
 export function lineTotal(item: PriceFields, shownPrice: number | null): LineTotal | null {
-  const own = ownPrice(item)
+  const own = realPrice(item)
   const real = own != null || shownPrice != null
   if (item.line_total != null && (own != null || !real)) return { value: item.line_total, estimated: own == null }
   if (shownPrice != null) return { value: shownPrice, estimated: false }
@@ -49,7 +54,7 @@ export function sumLines(lines: readonly (LineTotal | null)[]): LineTotal {
 
 /** The estimate to show on a row: only while there is no real price. */
 export function estimateOf(item: PriceFields, shownPrice: number | null): { price: number; verified: boolean } | null {
-  if (shownPrice != null || ownPrice(item) != null || item.estimated_price == null) return null
+  if (shownPrice != null || realPrice(item) != null || item.estimated_price == null) return null
   return { price: item.estimated_price, verified: item.price_source === 'verified' }
 }
 
