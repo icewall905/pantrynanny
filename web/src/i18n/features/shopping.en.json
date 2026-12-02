@@ -33,6 +33,7 @@
   "dealHere": "On offer here {{price}} kr",
   "useDeal": "Link {{name}} to the offer at {{store}} for {{price}} kr",
   "saleEnded": "The sale has ended",
+  "setPriceBeaten": "Your price – the store's offer is used instead",
   "offerEnded": "Offer has ended",
   "deleteItem": "Delete {{name}}",
   "deleted": "{{name}} deleted",

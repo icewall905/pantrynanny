@@ -307,6 +307,8 @@ async def get_low_stock_items(ctx: ToolContext, a: NoArgs) -> dict:
 
 def _price_fields(o) -> dict:
     own = o.price if o.price is not None and not o.sale_ended else None
+    if o.store_offer_price is not None:
+        own = o.store_offer_price
     est = own if own is not None else o.estimated_price
     if est is None:
         return {"sale_ended": True} if o.sale_ended else {}

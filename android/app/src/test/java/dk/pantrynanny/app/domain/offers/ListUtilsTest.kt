@@ -233,4 +233,14 @@ class ListUtilsTest {
         assertNull(e.endedPrice)
         assertEquals(12.5, e.lineTotal!!, 0.0)
     }
+
+    @Test fun storeOfferBeatsSetPrice() {
+        val e = enrich(
+            ListItem("1", "Netto hakket oksekød 8-12%", store = "Netto", price = 55.0, priceSource = "offer", lineTotal = 35.0, storeOfferPrice = 35.0),
+        ).single()
+        assertEquals(35.0, e.price!!, 0.0)
+        assertEquals(55.0, e.endedPrice!!, 0.0)
+        assertEquals(35.0, e.lineTotal!!, 0.0)
+        assertNull(e.estimate)
+    }
 }

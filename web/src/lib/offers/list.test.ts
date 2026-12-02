@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Offer } from '../../api/offers'
+import { dayOf } from './dates'
 import {
   ANY_STORE_KEY,
   ANY_STORE_VALUE,
@@ -307,5 +308,19 @@ describe('price compare', () => {
     expect(plan.stores[0].missing).toEqual(['Bananer'])
     expect(plan.splitTotal).toBeCloseTo(37)
     expect(plan.splitStores).toBe(3)
+  })
+})
+
+describe('store offer beats the set price', () => {
+  it('shows the offer price and strikes the set price', () => {
+    const [e] = enrichItems(
+      [{ id: 'i', name: 'Netto hakket oksekød 8-12%', checked: false, store: 'Netto', price: 55, store_offer_price: 35, store_offer_until: '2026-12-04T00:00:00+01:00' }],
+      [],
+      null,
+      dayOf('2026-12-02')!,
+    )
+    expect(e.price).toBe(35)
+    expect(e.oldSalePrice).toBe(55)
+    expect(e.validity?.daysLeft).toBe(2)
   })
 })

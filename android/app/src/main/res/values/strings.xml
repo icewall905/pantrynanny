@@ -437,6 +437,7 @@
     <string name="shop_everything">Det hele</string>
     <string name="shop_basket">I kurven (%1$d)</string>
     <string name="shop_sale_expired">Tilbuddet er udløbet</string>
+    <string name="shop_set_price_beaten">Din pris – tilbuddet i butikken bruges i stedet</string>
     <string name="shop_offer_ended">Tilbuddet er slut</string>
     <string name="shop_deal_hint">På tilbud i %1$s %2$s kr</string>
     <string name="shop_deal_here">På tilbud her %1$s kr</string>

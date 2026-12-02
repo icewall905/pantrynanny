@@ -200,6 +200,7 @@ private fun ShoppingItemDto.toListItem() = ShopListItem(
     checked = checked, createdAt = createdAt, offerValidUntil = offerValidUntil,
     estimatedPrice = estimatedPrice, priceSource = priceSource, lineTotal = lineTotal,
     saleEnded = saleEnded,
+    storeOfferId = storeOfferId, storeOfferPrice = storeOfferPrice, storeOfferUntil = storeOfferUntil,
 )
 
 /** Same item for duplicate detection: tag stripped, case and spacing ignored. */
@@ -1076,6 +1077,16 @@ private fun Supporting(
                         Modifier.padding(start = 2.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary,
                     )
                 }
+            }
+            if (entry.endedPrice != null) {
+                // the item's set price, beaten by a current offer at its store
+                val beatenDesc = stringResource(R.string.shop_set_price_beaten)
+                Text(
+                    "${formatKr(entry.endedPrice)} kr", style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    textDecoration = TextDecoration.LineThrough,
+                    modifier = Modifier.semantics { contentDescription = beatenDesc },
+                )
             }
         } else if (entry.estimate != null || entry.endedPrice != null) {
             if (entry.endedPrice != null) {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Minus, Plus, Trash2 } from 'lucide-react'
 import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
-import { AISLE_BY_ID, estimateOf, formatKr, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
+import { AISLE_BY_ID, estimateOf, formatKr, ownPrice, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
 import { cn, formatQty } from '../../lib/format'
 import { PriceEditor } from './PriceEditor'
 
@@ -161,7 +161,7 @@ export function ItemRow({
               </button>
             )}
             {entry.oldSalePrice != null && (
-              <span className="text-ink-500 line-through" title={t('shopping.saleEnded')}>
+              <span className="text-ink-500 line-through" title={t(item.store_offer_price != null ? 'shopping.setPriceBeaten' : 'shopping.saleEnded')}>
                 {formatKr(entry.oldSalePrice)} kr
               </span>
             )}
@@ -200,7 +200,7 @@ export function ItemRow({
         )}
         {pricing && onPrice && (
           <PriceEditor
-            initial={entry.price}
+            initial={ownPrice(item) ?? entry.price}
             estimate={!!estimate}
             onCancel={() => setPricing(false)}
             onSave={(price, normal) => {

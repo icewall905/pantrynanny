@@ -437,6 +437,7 @@
     <string name="shop_everything">Everything</string>
     <string name="shop_basket">In the basket (%1$d)</string>
     <string name="shop_sale_expired">The sale has ended</string>
+    <string name="shop_set_price_beaten">Your price – the store\'s offer is used instead</string>
     <string name="shop_offer_ended">Offer ended</string>
     <string name="shop_deal_hint">On offer at %1$s %2$s kr</string>
     <string name="shop_deal_here">On offer here %1$s kr</string>

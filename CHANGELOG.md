@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02 – offers at the item's store beat its set price
+
+- Shopping items with a store get `store_offer_id` / `store_offer_price` / `store_offer_until` when a current offer
+  of the same name runs at that store (and the item is not linked to a live offer). The offer prices the line
+  (`price_source: offer`) while it runs; `price` keeps the set price, which counts again once the offer is over.
+  Web and Android show the offer price with its days left and the set price struck through; MCP prices follow.
+
 ## 2026-12-01 – sale prices end with their offer
 
 - Shopping items get `price_is_sale` and `sale_ended` (migration 0018; existing prices with a store or an offer
