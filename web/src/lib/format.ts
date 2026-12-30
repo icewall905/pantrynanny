@@ -32,6 +32,11 @@ export function formatQty(n: number, locale = 'da'): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(n)
 }
 
+/** −/+ on a shopping item: the next whole number that way, so 1.5 goes to 2 or 1 (never 2.5 or 0.5). */
+export function stepWhole(n: number, direction: 1 | -1): number {
+  return direction > 0 ? Math.floor(n) + 1 : Math.ceil(n) - 1
+}
+
 export function formatDate(date: string | null | undefined, locale = 'da'): string {
   if (!date) return ''
   const d = date.length <= 10 ? new Date(`${date}T12:00:00`) : new Date(date)

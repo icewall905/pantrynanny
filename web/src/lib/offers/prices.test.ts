@@ -9,9 +9,9 @@ describe('lineTotal', () => {
     expect(lineTotal({ quantity: 2, unit: null, price: 10, line_total: 20 }, 10)).toEqual({ value: 20, estimated: false })
     expect(lineTotal({ quantity: 2, unit: null, price: null, estimated_price: 12, line_total: 24 }, null)).toEqual({ value: 24, estimated: true })
   })
-  it('falls back to the shown price as before', () => {
-    expect(lineTotal({ quantity: 2, unit: null, price: 10 }, 10)).toEqual({ value: 10, estimated: false })
-    expect(lineTotal({ quantity: 2, unit: null }, 8)).toEqual({ value: 8, estimated: false })
+  it('falls back to the shown price per piece', () => {
+    expect(lineTotal({ quantity: 2, unit: null, price: 10 }, 10)).toEqual({ value: 20, estimated: false })
+    expect(lineTotal({ quantity: 2, unit: null }, 8)).toEqual({ value: 16, estimated: false })
   })
   it('offer price shown beats a stale estimate total', () => {
     expect(lineTotal({ quantity: 1, unit: null, price: null, estimated_price: 30, line_total: 30 }, 12)).toEqual({ value: 12, estimated: false })

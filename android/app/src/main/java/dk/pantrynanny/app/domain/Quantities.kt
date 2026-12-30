@@ -56,6 +56,10 @@ object QuantityMath {
         return if (kotlin.math.abs(delta) > EPSILON) delta else null
     }
 
+    /** −/+ on a shopping item: the next whole number that way, so 1.5 goes to 2 or 1 (never 2.5 or 0.5). */
+    fun stepWhole(q: Double, up: Boolean): Double =
+        if (up) kotlin.math.floor(q) + 1 else kotlin.math.ceil(q) - 1
+
     fun displayQuantity(serverTotal: Double, pendingDeltas: Iterable<Double>): Double =
         serverTotal + pendingDeltas.sum()
 

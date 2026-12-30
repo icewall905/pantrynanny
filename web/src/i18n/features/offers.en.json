@@ -44,6 +44,7 @@
   "save": "Save",
   "unhide": "Show again",
   "hide": "Hide",
+  "enlarge": "Enlarge picture of {{name}}",
   "share": "Share",
   "shareText": "{{name}} for {{price}} kr at {{store}}",
   "addToList": "Add to shopping list",

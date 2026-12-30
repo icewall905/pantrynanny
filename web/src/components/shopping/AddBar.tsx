@@ -8,6 +8,7 @@ import type { Offer } from '../../api/offers'
 import { capitalize, formatKr, langOf, offerValidity, searchOffers, validityText, type IndexedOffer } from '../../lib/offers'
 import { useDebounced } from '../../hooks/useDebounced'
 import { cn } from '../../lib/format'
+import { ImageZoom } from '../offers/ImageZoom'
 import { OfferImage } from './ItemRow'
 
 type Option = { kind: 'plain' } | { kind: 'offer'; offer: Offer } | { kind: 'product'; product: Product }
@@ -37,6 +38,8 @@ export function AddBar({
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
+  // Lives here, not in the option: opening it takes the focus, which closes the suggestions.
+  const [zoom, setZoom] = useState<Offer | null>(null)
   const query = text.trim()
   const dq = useDebounced(query, 200)
   const products = useQuery({
@@ -163,7 +166,19 @@ export function AddBar({
                       {atStore ? t('shopping.onOfferFirst', { store: atStore }) : t('shopping.onOffer')}
                     </span>
                   )}
-                  <OfferImage src={o.offer.image_url} className="size-11" />
+                  {/* a mouse/touch extra inside the option; the option itself stays the keyboard target */}
+                  <span
+                    className={cn(o.offer.image_url && 'cursor-zoom-in')}
+                    title={o.offer.image_url ? t('offers.enlarge', { name: o.offer.product_name }) : undefined}
+                    onClick={(e) => {
+                      if (!o.offer.image_url) return
+                      e.stopPropagation()
+                      setZoom(o.offer)
+                    }}
+                    data-testid="zoom-suggestion"
+                  >
+                    <OfferImage src={o.offer.image_url} className="size-11" />
+                  </span>
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 text-sm font-medium">{o.offer.product_name}</span>
                     <span className={cn('block truncate text-xs', v.tone === 'urgent' ? 'text-honey-600' : 'text-ink-500')}>
@@ -201,6 +216,7 @@ export function AddBar({
           )}
         </ul>
       )}
+      {zoom?.image_url && <ImageZoom src={zoom.image_url} name={zoom.product_name} onClose={() => setZoom(null)} />}
     </form>
   )
 }

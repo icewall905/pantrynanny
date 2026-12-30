@@ -7,12 +7,15 @@ import { parsePrice } from '../../lib/offers'
 export function PriceEditor({
   initial,
   estimate,
+  each,
   onSave,
   onCancel,
 }: {
   initial: number | null
   /** editing an estimate: the checkbox starts ticked */
   estimate: boolean
+  /** the price is for one piece (not for a whole weight or volume) */
+  each: boolean
   onSave: (price: number | null, saveAsNormal: boolean) => void
   onCancel: () => void
 }) {
@@ -36,7 +39,7 @@ export function PriceEditor({
       <Input
         autoFocus
         inputMode="decimal"
-        aria-label={t('shopping.priceLabel')}
+        aria-label={t(each ? 'shopping.priceEachLabel' : 'shopping.priceLabel')}
         aria-invalid={parsed === undefined}
         placeholder="kr"
         className="min-h-10! w-24"

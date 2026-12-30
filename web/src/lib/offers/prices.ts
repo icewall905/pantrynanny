@@ -5,9 +5,14 @@ import type { ShoppingItem } from '../../api/types'
 type PriceFields = Pick<ShoppingItem, 'quantity' | 'unit'> &
   Partial<Pick<ShoppingItem, 'price' | 'store_offer_price' | 'estimated_price' | 'price_source' | 'line_total' | 'price_is_sale' | 'sale_ended'>>
 
-/** Weights and volumes are priced as a whole; pieces, packages and unit-less items per piece. */
+/** Pieces, packages and unit-less items are priced per piece; weights and volumes as a whole. */
+export function pricedPerPiece(item: Pick<ShoppingItem, 'unit'>): boolean {
+  return item.unit == null || item.unit === 'pcs' || item.unit === 'pkg'
+}
+
+/** What a price is multiplied by to get the line's cost. */
 export function qtyFactor(item: Pick<ShoppingItem, 'quantity' | 'unit'>): number {
-  return item.unit == null || item.unit === 'pcs' || item.unit === 'pkg' ? item.quantity : 1
+  return pricedPerPiece(item) ? item.quantity : 1
 }
 
 /** The item's own (set) price; an ended sale price counts as no price. */
@@ -28,14 +33,14 @@ export interface LineTotal {
 
 /**
  * What one list line costs. `shownPrice` is the price the row shows (item price, tag, or linked
- * offer). Prefers the server's `line_total`; offline-cached items without it fall back to the
- * shown price as is (as before), or the estimate x quantity.
+ * offer). Prefers the server's `line_total`; without it (offline, just changed) the shown price or
+ * the estimate counts per piece.
  */
 export function lineTotal(item: PriceFields, shownPrice: number | null): LineTotal | null {
   const own = realPrice(item)
   const real = own != null || shownPrice != null
   if (item.line_total != null && (own != null || !real)) return { value: item.line_total, estimated: own == null }
-  if (shownPrice != null) return { value: shownPrice, estimated: false }
+  if (shownPrice != null) return { value: shownPrice * qtyFactor(item), estimated: false }
   if (item.estimated_price != null) return { value: item.estimated_price * qtyFactor(item), estimated: true }
   return null
 }

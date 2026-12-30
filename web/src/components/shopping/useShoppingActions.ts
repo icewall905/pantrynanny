@@ -9,7 +9,8 @@ import { ApiError, del, isNetworkError, patch, post } from '../../api/client'
 import { keys } from '../../api/queries'
 import type { ShoppingItem } from '../../api/types'
 import { useAddOfferToList, useLinkShoppingItemToOffer, type Offer } from '../../api/offers'
-import { ANY_STORE_VALUE, formatKr, ownPrice, offerListKey, parseItemName } from '../../lib/offers'
+import { ANY_STORE_VALUE, formatKr, ownPrice, offerListKey, parseItemName, unlinkPatch, type Entry } from '../../lib/offers'
+import { stepWhole } from '../../lib/format'
 import { useToast } from '../Toast'
 
 /** Same item for duplicate detection: tag stripped, case and spacing ignored. */
@@ -180,14 +181,14 @@ export function useShoppingActions() {
   }
 
   /** −/+ shows at once (from the current cache value); quick taps coalesce into one PATCH. */
-  const stepQuantity = (id: string, delta: number) => {
+  const stepQuantity = (id: string, direction: 1 | -1) => {
     const item = find(id)
     if (!item) return
-    const quantity = item.quantity + delta
+    const quantity = stepWhole(item.quantity, direction)
     if (!(quantity > 0)) return
     void qc.cancelQueries({ queryKey: keys.shopping })
     if (!qtyBase.current.has(id)) qtyBase.current.set(id, item)
-    setItems((l) => l.map((i) => (i.id === id ? { ...i, quantity } : i)))
+    setItems((l) => l.map((i) => (i.id === id ? { ...i, quantity, line_total: null } : i)))
     const timers = qtyTimers.current
     const pending = timers.get(id)
     if (pending) clearTimeout(pending)
@@ -258,6 +259,24 @@ export function useShoppingActions() {
     }
   }
 
+  /** Undo a link to an offer: the item goes back to a plain one, without the offer's store and price. */
+  const unlinkOffer = async (entry: Entry<ShoppingItem>) => {
+    const { item } = entry
+    const body = unlinkPatch(entry)
+    const prev = await optimistic(item.id, (l) =>
+      l.map((i) =>
+        i.id === item.id
+          ? { ...i, ...body, line_total: null, store_offer_id: null, store_offer_price: null, store_offer_until: null, ...('price' in body ? { price_is_sale: false, sale_ended: false } : {}) }
+          : i,
+      ),
+    )
+    const saved = await perform(
+      () => patch<ShoppingItem>(`/shopping/${item.id}`, body, { headers: { 'If-Match': String(item.version) } }),
+      { id: item.id, prev },
+    )
+    if (saved) toast.push(t('shopping.unlinked', { name: entry.title }), 'success')
+  }
+
   // Deletes by item id, resolving to whether the delete landed, so an Undo can wait for it.
   const deletes = useRef(new Map<string, Promise<boolean>>())
 
@@ -320,5 +339,5 @@ export function useShoppingActions() {
   const clearChecked = () => perform(() => post('/shopping/clear-checked'))
   const reset = () => perform(() => post('/shopping/clear'))
 
-  return { addText, addProduct, addFromOffer, toggle, stepQuantity, update, setPrice, linkOffer, remove, restore, clearChecked, reset }
+  return { addText, addProduct, addFromOffer, toggle, stepQuantity, update, setPrice, linkOffer, unlinkOffer, remove, restore, clearChecked, reset }
 }

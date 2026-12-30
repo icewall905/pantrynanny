@@ -2,6 +2,23 @@ package dk.pantrynanny.app.ui.design
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import dk.pantrynanny.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -73,7 +90,7 @@ private class ServerRelativeMapper(private val serverUrl: () -> String) : Mapper
 /**
  * A product / offer picture on a white tile (catalogue cut-outs are shot on white).
  * [trim] crops the baked-in white margin so the product fills the tile; [fallback] (an emoji)
- * shows when there is no URL.
+ * shows when there is no URL. With [zoomable] a tap shows the whole picture full screen.
  */
 @Composable
 fun OfferImage(
@@ -82,14 +99,22 @@ fun OfferImage(
     padding: Dp = 0.dp,
     fallback: String = "🛍️",
     trim: Boolean = true,
+    zoomable: Boolean = false,
 ) {
+    var zoomed by remember(url) { mutableStateOf(false) }
     val context = LocalContext.current
     val request = remember(url, trim) {
         url?.takeIf { it.isNotBlank() }?.let {
             ImageRequest.Builder(context).data(it).apply { if (trim) transformations(TrimWhiteBorder()) }.build()
         }
     }
-    Box(modifier.background(Color.White), contentAlignment = Alignment.Center) {
+    val tap = if (zoomable && request != null) {
+        Modifier.clickable(onClickLabel = stringResource(R.string.offers_enlarge)) { zoomed = true }
+    } else {
+        Modifier
+    }
+    if (zoomed && url != null) ImageZoom(url) { zoomed = false }
+    Box(modifier.background(Color.White).then(tap), contentAlignment = Alignment.Center) {
         if (request == null) {
             Text(fallback, fontSize = 22.sp)
         } else {
@@ -100,6 +125,45 @@ fun OfferImage(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 error = { Icon(Icons.Outlined.ImageNotSupported, null, tint = Color.LightGray) },
             )
+        }
+    }
+}
+
+/** The whole picture full screen: pinch and drag to look closer, tap or Back to close. */
+@Composable
+private fun ImageZoom(url: String, onDismiss: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.White)
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 5f)
+                        // Keep the picture on the screen.
+                        val maxX = size.width * (scale - 1) / 2
+                        val maxY = size.height * (scale - 1) / 2
+                        offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), (offset.y + pan.y).coerceIn(-maxY, maxY))
+                    }
+                },
+        ) {
+            OfferImage(
+                url,
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+                padding = 16.dp,
+                trim = false,
+            )
+            IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+                Icon(Icons.Filled.Close, stringResource(R.string.close), tint = Color.Black)
+            }
         }
     }
 }

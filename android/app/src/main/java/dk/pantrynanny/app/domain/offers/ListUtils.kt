@@ -41,6 +41,8 @@ data class ListItem(
     val storeOfferId: String? = null,
     val storeOfferPrice: Double? = null,
     val storeOfferUntil: String? = null,
+    /** What a price is multiplied by: the quantity for pieces and packages, 1 for weights and volumes. */
+    val pieces: Double = 1.0,
 )
 
 // Offers in LifeHub add items as "Name (Store - 12.50kr)"; split that back into its parts.
@@ -136,7 +138,7 @@ data class Entry(
     val endsSoon: Boolean,
     /** The linked offer's dates, when known. */
     val validity: Validity?,
-    /** Line total counted in sums: server line_total, else [price]; null = unknown. */
+    /** Line total counted in sums: server line_total, else [price] x pieces; null = unknown. */
     val lineTotal: Double? = null,
     /** Set when [price] is null and the server's estimate is shown ("~25 kr"). */
     val estimate: Double? = null,
@@ -219,9 +221,9 @@ fun enrichItems(
         val price = ownPrice ?: (if (item.saleEnded) null else parsed.price) ?: offer?.price
         val estimate = if (price == null) item.estimatedPrice else null
         val lineTotal = when {
-            ownPrice != null -> item.lineTotal ?: ownPrice
-            price != null -> price // local offer / tag price: offer precedence over an estimate
-            else -> item.lineTotal ?: estimate
+            ownPrice != null -> item.lineTotal ?: (ownPrice * item.pieces)
+            price != null -> price * item.pieces // local offer / tag price: offer precedence over an estimate
+            else -> item.lineTotal ?: estimate?.let { it * item.pieces }
         }
         Entry(
             item = item,
@@ -243,6 +245,29 @@ fun enrichItems(
             },
         )
     }
+}
+
+/** The item follows an offer: linked by id, by LifeHub's tag, by a sale price, or by name at its store. */
+fun isLinked(entry: Entry, priceIsSale: Boolean): Boolean =
+    entry.offer != null || entry.item.offerId != null || priceIsSale || parseItemName(entry.item.name).tagged
+
+/** What to change to make a linked item a plain one, besides dropping the offer. [name] null = keep. */
+data class UnlinkPlan(val name: String?, val clearStore: Boolean, val clearPrice: Boolean)
+
+/**
+ * The offer's store and price go with the link. A store the user chose that isn't the offer's stays,
+ * and so does their own price on an item that only follows its store's offer.
+ */
+fun unlinkPlan(entry: Entry, priceIsSale: Boolean): UnlinkPlan {
+    val tagged = parseItemName(entry.item.name).tagged
+    val own = entry.item.store?.ifBlank { null }
+    val offerStore = entry.offer?.storeName
+    val keepStore = own != null && offerStore != null && normalize(own) != normalize(offerStore)
+    return UnlinkPlan(
+        name = if (tagged) entry.title else null,
+        clearStore = !keepStore,
+        clearPrice = entry.item.offerId != null || priceIsSale || tagged,
+    )
 }
 
 /** Sum of the entries' line totals and whether any of them is only an estimate (show "~"). */

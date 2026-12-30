@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { Check, Minus, Plus, Trash2 } from 'lucide-react'
 import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
-import { AISLE_BY_ID, estimateOf, formatKr, ownPrice, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
+import { AISLE_BY_ID, estimateOf, formatKr, ownPrice, pricedPerPiece, qtyFactor, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
 import { cn, formatQty } from '../../lib/format'
+import { ZoomButton } from '../offers/ImageZoom'
 import { PriceEditor } from './PriceEditor'
 
 /** Round tick button (role checkbox). */
@@ -44,7 +45,14 @@ export function StoreBadge({ store, logo, className }: { store: string; logo?: s
   )
 }
 
-export function OfferImage({ src, className }: { src: string | null | undefined; className?: string }) {
+/** `zoomName` (what the picture shows) makes it clickable: full screen. */
+export function OfferImage({ src, className, zoomName }: { src: string | null | undefined; className?: string; zoomName?: string }) {
+  if (src && zoomName)
+    return (
+      <ZoomButton src={src} name={zoomName} className="shrink-0">
+        <OfferImage src={src} className={className} />
+      </ZoomButton>
+    )
   return src ? (
     <img src={src} alt="" loading="lazy" className={cn('shrink-0 rounded-xl bg-white object-contain', className)} />
   ) : (
@@ -58,7 +66,7 @@ export function OfferImage({ src, className }: { src: string | null | undefined;
 export function ItemIcon({ entry, icon = entry.item.icon, dim, size = 'md' }: { entry: Entry; icon?: string | null; dim?: boolean; size?: 'md' | 'lg' }) {
   const box = size === 'lg' ? 'size-14 text-3xl' : 'size-11 text-[22px]'
   const image = entry.offer?.image_url
-  if (!icon && image) return <OfferImage src={image} className={cn(box, dim && 'opacity-50')} />
+  if (!icon && image) return <OfferImage src={image} zoomName={entry.offer?.product_name} className={cn(box, dim && 'opacity-50')} />
   return (
     <span aria-hidden className={cn('grid shrink-0 place-items-center rounded-xl bg-cream-200/80', box, dim && 'opacity-50')}>
       {icon || AISLE_BY_ID[entry.aisle]?.emoji || '🛍️'}
@@ -66,7 +74,7 @@ export function ItemIcon({ entry, icon = entry.item.icon, dim, size = 'md' }: { 
   )
 }
 
-export function QuantityStepper({ item, onQuantity }: { item: ShoppingItem; onQuantity: (q: number) => void }) {
+export function QuantityStepper({ item, onStep }: { item: ShoppingItem; onStep: (direction: 1 | -1) => void }) {
   const { t, i18n } = useTranslation()
   return (
     <div className="flex shrink-0 items-center rounded-full bg-cream-200/60">
@@ -74,7 +82,7 @@ export function QuantityStepper({ item, onQuantity }: { item: ShoppingItem; onQu
         type="button"
         aria-label={t('shopping.less', { name: item.name })}
         disabled={item.quantity <= 1}
-        onClick={() => onQuantity(item.quantity - 1)}
+        onClick={() => onStep(-1)}
         className="grid size-9 place-items-center rounded-full hover:bg-cream-200 disabled:opacity-30"
       >
         <Minus className="size-4" />
@@ -86,7 +94,7 @@ export function QuantityStepper({ item, onQuantity }: { item: ShoppingItem; onQu
       <button
         type="button"
         aria-label={t('shopping.more', { name: item.name })}
-        onClick={() => onQuantity(item.quantity + 1)}
+        onClick={() => onStep(1)}
         className="grid size-9 place-items-center rounded-full hover:bg-cream-200"
       >
         <Plus className="size-4" />
@@ -103,8 +111,8 @@ export function ItemRow({
   onToggle,
   onEdit,
   onDelete,
-  onUseDeal,
-  onQuantity,
+  onShowDeal,
+  onStep,
   onPrice,
 }: {
   entry: Entry<ShoppingItem>
@@ -114,8 +122,9 @@ export function ItemRow({
   onToggle: () => void
   onEdit: () => void
   onDelete: () => void
-  onUseDeal: (o: Offer) => void
-  onQuantity: (q: number) => void
+  /** the offer hint was clicked: show the offer, nothing is linked yet */
+  onShowDeal: (o: Offer) => void
+  onStep: (direction: 1 | -1) => void
   onPrice?: (price: number | null, saveAsNormal: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
@@ -128,6 +137,9 @@ export function ItemRow({
   const soon = !entry.ended && entry.endsSoon ? validityText(entry.validityLabel, lang) : null
   const note = item.note?.trim()
   const estimate = estimateOf(item, entry.price)
+  // Prices are per piece; the row shows what the whole line costs.
+  const pieces = qtyFactor(item)
+  const each = entry.price ?? estimate?.price
   const priceBtn =
     'rounded px-0.5 tabular-nums focus-visible:outline-2 focus-visible:outline-leaf-500 ' + (onPrice ? 'hover:bg-cream-200' : '')
   return (
@@ -157,12 +169,12 @@ export function ItemRow({
                 aria-label={t('shopping.editPrice', { name: item.name })}
                 className={cn(priceBtn, 'font-semibold')}
               >
-                {formatKr(entry.price)} kr
+                {formatKr(entry.price * pieces)} kr
               </button>
             )}
             {entry.oldSalePrice != null && (
               <span className="text-ink-500 line-through" title={t(item.store_offer_price != null ? 'shopping.setPriceBeaten' : 'shopping.saleEnded')}>
-                {formatKr(entry.oldSalePrice)} kr
+                {formatKr(entry.oldSalePrice * pieces)} kr
               </span>
             )}
             {estimate && (
@@ -170,12 +182,17 @@ export function ItemRow({
                 type="button"
                 disabled={!onPrice}
                 onClick={() => setPricing(true)}
-                aria-label={t('shopping.editEstimate', { name: item.name, price: formatKr(estimate.price) }) + (estimate.verified ? `, ${t('shopping.verified')}` : '')}
+                aria-label={t('shopping.editEstimate', { name: item.name, price: formatKr(estimate.price * pieces) }) + (estimate.verified ? `, ${t('shopping.verified')}` : '')}
                 className={cn(priceBtn, 'text-ink-500')}
               >
-                ~{formatKr(estimate.price)} kr
+                ~{formatKr(estimate.price * pieces)} kr
                 {estimate.verified && <Check className="ml-0.5 inline size-3 text-leaf-600" strokeWidth={3} aria-hidden />}
               </button>
+            )}
+            {each != null && pieces !== 1 && (
+              <span className="text-ink-500 tabular-nums">
+                {formatQty(pieces, i18n.language)} × {formatKr(each)} kr
+              </span>
             )}
             {entry.ended ? (
               <span className="font-semibold text-tomato-600">{t('shopping.offerEnded')}</span>
@@ -185,8 +202,8 @@ export function ItemRow({
             {deal && (
               <button
                 type="button"
-                onClick={() => onUseDeal(deal)}
-                aria-label={t('shopping.useDeal', { name: entry.title, store: deal.store_name, price: formatKr(deal.price) })}
+                onClick={() => onShowDeal(deal)}
+                aria-label={t('shopping.showDeal', { name: entry.title, store: deal.store_name, price: formatKr(deal.price) })}
                 className="max-w-full truncate rounded-full bg-leaf-50 px-2 py-0.5 font-semibold text-leaf-700 hover:bg-leaf-100"
               >
                 💡{' '}
@@ -202,6 +219,7 @@ export function ItemRow({
           <PriceEditor
             initial={ownPrice(item) ?? entry.price}
             estimate={!!estimate}
+            each={pricedPerPiece(item)}
             onCancel={() => setPricing(false)}
             onSave={(price, normal) => {
               setPricing(false)
@@ -218,7 +236,7 @@ export function ItemRow({
           </span>
         )
       ) : (
-        <QuantityStepper item={item} onQuantity={onQuantity} />
+        <QuantityStepper item={item} onStep={onStep} />
       )}
       <button
         type="button"

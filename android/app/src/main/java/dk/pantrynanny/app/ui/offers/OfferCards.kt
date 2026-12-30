@@ -9,6 +9,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -213,6 +214,111 @@ fun OfferCard(
     }
 }
 
+/** What the offer is: picture, store, price, unit price, dates, description. Shared by the detail and "Buy here" sheets. */
+@Composable
+private fun ColumnScope.OfferFacts(offer: Offer, logo: String?, cheaper: CheaperElsewhere? = null) {
+    val lang = offerLang()
+    val v = remember(offer) { offer.validity() }
+    val range = v.rangeText(lang)
+    OfferImage(
+        offer.imageUrl,
+        Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(PantryRadius.sheet)),
+        padding = 12.dp,
+        zoomable = true,
+    )
+    Spacer(Modifier.height(16.dp))
+    OfferStoreBadge(offer.storeName, logo ?: offer.logoUrl, size = 22.dp, bold = true)
+    Spacer(Modifier.height(6.dp))
+    Text(offer.productName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text("${formatKr(offer.price)} kr", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.width(10.dp))
+        bestUnitPrice(offer)?.let {
+            Text(
+                it.text(),
+                style = MaterialTheme.typography.titleMedium,
+                color = dealColor(),
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+    }
+    cheaper?.let { c ->
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            shape = RoundedCornerShape(PantryRadius.info),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text("💸 ${c.label(lang)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(
+                        R.string.offers_cheaper_saves,
+                        c.offer.productName + c.offer.quantity?.let { " · $it" }.orEmpty(),
+                        formatKr(c.offer.price),
+                        formatKr(c.saving) + c.unit?.let { "/$it" }.orEmpty(),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        offer.quantity?.takeIf { it.isNotBlank() && it != "1 pcs" }?.let { AssistChip(onClick = {}, label = { Text(it) }) }
+        if (range.isNotEmpty()) AssistChip(onClick = {}, label = { Text(range) })
+        if (v.label.text(lang).isNotEmpty()) AssistChip(onClick = {}, label = { ValidityText(v) })
+    }
+    offer.description?.takeIf { it.isNotBlank() }?.let {
+        Spacer(Modifier.height(8.dp))
+        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    val anti = remember(offer) { offer.antiInflammatoryGroup() }
+    if (anti != null) {
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            shape = RoundedCornerShape(PantryRadius.info),
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text(
+                    stringResource(R.string.offers_anti_label, "${anti.emoji} ${anti.name(lang)}"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(anti.why(lang), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+/** Close-up of the offer hinted next to a shopping item; only "Buy here" links the item to it. */
+@Composable
+fun DealSheet(offer: Offer, logo: String?, onDismiss: () -> Unit, onBuy: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
+            // The facts scroll; the buttons stay in view.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { OfferFacts(offer, logo) }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text(stringResource(R.string.cancel)) }
+                Button(
+                    onClick = {
+                        onBuy()
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f).height(52.dp),
+                ) { Text(stringResource(R.string.shop_buy_here)) }
+            }
+        }
+    }
+}
+
 /** Big detail sheet: price, unit price, dates, cheaper elsewhere, list / save / hide / share. */
 @Composable
 fun OfferDetailSheet(
@@ -237,80 +343,7 @@ fun OfferDetailSheet(
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
-            OfferImage(
-                offer.imageUrl,
-                Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(PantryRadius.sheet)),
-                padding = 12.dp,
-            )
-            Spacer(Modifier.height(16.dp))
-            OfferStoreBadge(offer.storeName, logo ?: offer.logoUrl, size = 22.dp, bold = true)
-            Spacer(Modifier.height(6.dp))
-            Text(offer.productName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("${formatKr(offer.price)} kr", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.width(10.dp))
-                bestUnitPrice(offer)?.let {
-                    Text(
-                        it.text(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = dealColor(),
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
-            }
-            cheaper?.let { c ->
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    shape = RoundedCornerShape(PantryRadius.info),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text("💸 ${c.label(lang)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            stringResource(
-                                R.string.offers_cheaper_saves,
-                                c.offer.productName + c.offer.quantity?.let { " · $it" }.orEmpty(),
-                                formatKr(c.offer.price),
-                                formatKr(c.saving) + c.unit?.let { "/$it" }.orEmpty(),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                offer.quantity?.takeIf { it.isNotBlank() && it != "1 pcs" }?.let { AssistChip(onClick = {}, label = { Text(it) }) }
-                if (range.isNotEmpty()) AssistChip(onClick = {}, label = { Text(range) })
-                if (v.label.text(lang).isNotEmpty()) AssistChip(onClick = {}, label = { ValidityText(v) })
-            }
-            offer.description?.takeIf { it.isNotBlank() }?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val anti = remember(offer) { offer.antiInflammatoryGroup() }
-            if (anti != null) {
-                Spacer(Modifier.height(12.dp))
-                Surface(
-                    shape = RoundedCornerShape(PantryRadius.info),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(
-                            stringResource(R.string.offers_anti_label, "${anti.emoji} ${anti.name(lang)}"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(anti.why(lang), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
+            OfferFacts(offer, logo, cheaper)
             Spacer(Modifier.height(20.dp))
             if (canList) Button(
                 onClick = onToggleList,
@@ -373,7 +406,7 @@ fun OfferRow(offer: Offer, logo: String?, onClick: () -> Unit, extra: @Composabl
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
-            OfferImage(offer.imageUrl, Modifier.size(84.dp).clip(RoundedCornerShape(PantryRadius.icon)), padding = 4.dp)
+            OfferImage(offer.imageUrl, Modifier.size(84.dp).clip(RoundedCornerShape(PantryRadius.icon)), padding = 4.dp, zoomable = true)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 OfferStoreBadge(offer.storeName, logo ?: offer.logoUrl)

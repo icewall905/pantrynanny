@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-30 – prices count per piece on the shopping list
+
+- A price on an item is for one piece; the row shows it times the quantity (4 × 3 kr = 12 kr), and the price fields
+  say "per piece". Weights and volumes keep one price for the whole amount (web and Android).
+
+## 2026-12-30 – look at an offer before buying it there
+
+- Clicking the offer hint on a shopping item opens a close-up of the offer (picture, price, unit price, dates) with
+  "Buy here" and Cancel. The item is linked to the offer and its store only on "Buy here" (web and Android).
+- Small offer pictures (list rows, suggestions, edit dialog, deals) and the close-up open full screen on click.
+- "Unlink" in the edit dialog of a linked item makes it a plain one again, without the offer's store and price.
+
+## 2026-12-30 – shopping −/+ lands on whole numbers
+
+- −/+ on a shopping item with a fractional quantity (e.g. 1.5 added by another app) goes to the next whole number
+  (2 or 1) instead of keeping the fraction (web and Android).
+
 ## 2026-12-02 – offers at the item's store beat its set price
 
 - Shopping items with a store get `store_offer_id` / `store_offer_price` / `store_offer_until` when a current offer

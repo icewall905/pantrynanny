@@ -61,6 +61,20 @@ class ListUtilsTest {
         assertFalse(enrichItems(listOf(ListItem("3", "Mælk", offerId = "gone")), emptyList(), null, today).single().ended)
     }
 
+    @Test fun unlinkDropsTheOffersStoreAndPrice() {
+        val linked = enrich(ListItem("1", "MADVÆRKET Skyr naturel", store = "Lidl", price = 12.5, offerId = "o3")).single()
+        assertTrue(isLinked(linked, priceIsSale = true))
+        assertEquals(UnlinkPlan(name = null, clearStore = true, clearPrice = true), unlinkPlan(linked, priceIsSale = true))
+        // a store of the user's own stays
+        val ownStore = enrich(ListItem("2", "Skyr", store = "Netto", price = 12.5, offerId = "o3")).single()
+        assertFalse(unlinkPlan(ownStore, priceIsSale = true).clearStore)
+        // LifeHub's tag goes too
+        val tagged = enrich(ListItem("3", "Agurk (Netto - 5kr)")).single()
+        assertTrue(isLinked(tagged, priceIsSale = false))
+        assertEquals(UnlinkPlan(name = "Agurk", clearStore = true, clearPrice = true), unlinkPlan(tagged, priceIsSale = false))
+        assertFalse(isLinked(enrich(ListItem("4", "agurk")).single(), priceIsSale = false))
+    }
+
     @Test fun plainItemGetsCheapestDeal() {
         val e = enrich(ListItem("1", "agurk")).single()
         assertEquals("Agurk", e.title)
@@ -187,6 +201,12 @@ class ListUtilsTest {
     @Test fun lineTotalFallsBackToPrice() {
         val e = enrich(ListItem("1", "Smør", price = 15.0)).single()
         assertEquals(15.0, e.lineTotal!!, 0.0)
+    }
+
+    @Test fun pricesCountPerPiece() {
+        assertEquals(12.0, enrich(ListItem("1", "Ginger ale", price = 3.0, pieces = 4.0)).single().lineTotal!!, 0.0)
+        assertEquals(12.0, enrich(ListItem("1", "Ginger ale (Netto - 3kr)", pieces = 4.0)).single().lineTotal!!, 0.0)
+        assertEquals(12.0, enrich(ListItem("1", "Ginger ale", estimatedPrice = 3.0, pieces = 4.0)).single().lineTotal!!, 0.0)
     }
 
     @Test fun totalsSumLineTotalsAndFlagEstimates() {

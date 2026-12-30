@@ -77,6 +77,15 @@ class QuantityMathTest {
     }
 
     @Test
+    fun stepsLandOnWholeNumbers() {
+        assertEquals(2.0, QuantityMath.stepWhole(1.5, up = true), 0.0)
+        assertEquals(1.0, QuantityMath.stepWhole(1.5, up = false), 0.0)
+        assertEquals(3.0, QuantityMath.stepWhole(2.0, up = true), 0.0)
+        assertEquals(1.0, QuantityMath.stepWhole(2.0, up = false), 0.0)
+        assertEquals(1.0, QuantityMath.stepWhole(0.5, up = true), 0.0)
+    }
+
+    @Test
     fun countAdjustOnlyWhenTextChanged() {
         assertNull(QuantityMath.countAdjustDelta("5", "5", 3.0)) // untouched: stock changed meanwhile, do nothing
         assertEquals(-2.0, QuantityMath.countAdjustDelta("5", "1", 3.0)!!, 0.0)

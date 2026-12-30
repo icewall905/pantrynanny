@@ -212,6 +212,29 @@ export function enrichItems<T extends ListItem>(
   })
 }
 
+/** The item follows an offer: linked by id, by LifeHub's tag, by a sale price, or by name at its store. */
+export function isLinked(entry: Entry): boolean {
+  return !!entry.offer || !!entry.item.offer_id || !!entry.item.price_is_sale || parseItemName(entry.item.name).tagged
+}
+
+/**
+ * PATCH body that makes a linked item a plain one: no offer, and not the offer's store or price.
+ * A store the user chose that isn't the offer's stays, and so does their own price on an item
+ * that only follows its store's offer.
+ */
+export function unlinkPatch(entry: Entry): { offer_id: null; name?: string; store?: null; price?: null } {
+  const { item, offer, title } = entry
+  const { tagged } = parseItemName(item.name)
+  const own = item.store?.trim()
+  const keepStore = !!own && !!offer && normalize(own) !== normalize(offer.store_name)
+  return {
+    offer_id: null,
+    ...(tagged ? { name: title } : {}),
+    ...(keepStore ? {} : { store: null }),
+    ...(item.offer_id || item.price_is_sale || tagged ? { price: null } : {}),
+  }
+}
+
 /**
  * Ids (Offer.id) of offers already on the open list: linked by offer id, by a legacy tagged name,
  * or by the same product name and store (the server's "exists" rule for POST /shopping/from-offer).

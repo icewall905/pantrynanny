@@ -139,7 +139,7 @@ function DealRow({
   const reason = deal.ai_reason?.trim()
   return (
     <li className="relative flex gap-3 rounded-[var(--radius-card)] bg-surface p-2.5 shadow-card ring-1 ring-cream-200/70">
-      <OfferImage offer={offer} className="size-20 shrink-0 rounded-xl sm:size-24" />
+      <OfferImage zoom offer={offer} className="size-20 shrink-0 rounded-xl sm:size-24" />
       <div className="min-w-0 flex-1">
         <button
           type="button"

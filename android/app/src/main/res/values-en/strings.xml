@@ -8,6 +8,7 @@
     <string name="nav_inventory">Inventory</string>
     <string name="nav_settings">Settings</string>
     <string name="back">Back</string>
+    <string name="close">Close</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
     <string name="edit">Edit</string>
@@ -457,6 +458,7 @@
     <string name="shop_empty_body">Add something below, or pick deals in Offers.</string>
     <string name="shop_nothing_title">Nothing here</string>
     <string name="shop_nothing_body">Everything is ticked or for another store.</string>
+    <string name="shop_price_each">Price per piece</string>
     <string name="shop_price">Price</string>
     <string name="shop_save_normal_price">Save as normal price</string>
     <string name="shop_price_verified">Price verified</string>
@@ -465,6 +467,11 @@
     <string name="shop_icon">Icon</string>
     <string name="shop_icon_auto">Auto</string>
     <string name="shop_offers_now">On offer now</string>
+    <string name="shop_buy_here">Buy here</string>
+    <string name="offers_enlarge">Enlarge picture</string>
+    <string name="shop_linked_to">Linked to an offer</string>
+    <string name="shop_unlink">Unlink</string>
+    <string name="shop_unlinked">%1$s is no longer linked to an offer</string>
     <string name="shop_use">Use</string>
     <!-- T6 shopping list (end) -->
     <string name="field_pieces_per_package">Pieces per package</string>
