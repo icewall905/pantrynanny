@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30 – prices count per piece on the shopping list
+
+- A price on an item is for one piece; the row shows it times the quantity (4 × 3 kr = 12 kr), and the price fields
+  say "per piece". Weights and volumes keep one price for the whole amount (web and Android).
+
 ## 2026-12-30 – look at an offer before buying it there
 
 - Clicking the offer hint on a shopping item opens a close-up of the offer (picture, price, unit price, dates) with

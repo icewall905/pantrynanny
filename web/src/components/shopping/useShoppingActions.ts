@@ -188,7 +188,7 @@ export function useShoppingActions() {
     if (!(quantity > 0)) return
     void qc.cancelQueries({ queryKey: keys.shopping })
     if (!qtyBase.current.has(id)) qtyBase.current.set(id, item)
-    setItems((l) => l.map((i) => (i.id === id ? { ...i, quantity } : i)))
+    setItems((l) => l.map((i) => (i.id === id ? { ...i, quantity, line_total: null } : i)))
     const timers = qtyTimers.current
     const pending = timers.get(id)
     if (pending) clearTimeout(pending)

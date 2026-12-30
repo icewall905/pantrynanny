@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Trash2, Unlink } from 'lucide-react'
 import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
-import { capitalize, estimateOf, ownPrice, formatKr, parsePrice, ICONS, isLinked, langOf, offerValidity, searchOffers, validityText, type Entry, type IndexedOffer } from '../../lib/offers'
+import { capitalize, estimateOf, ownPrice, formatKr, parsePrice, pricedPerPiece, ICONS, isLinked, langOf, offerValidity, searchOffers, validityText, type Entry, type IndexedOffer } from '../../lib/offers'
 import { Button, Field, Input, Modal } from '../ui'
 import { cn } from '../../lib/format'
 import { ItemIcon, OfferImage } from './ItemRow'
@@ -165,7 +165,7 @@ export function EditItemDialog({
 
         <div className="flex flex-wrap items-end gap-3">
           <Field
-            label={t('shopping.priceLabel')}
+            label={t(pricedPerPiece(entry.item) ? 'shopping.priceEachLabel' : 'shopping.priceLabel')}
             hint={parsedPrice === undefined ? t('shopping.priceInvalid') : estimate ? t('shopping.estimateHint', { price: formatKr(estimate.price) }) : undefined}
             className="w-32"
           >

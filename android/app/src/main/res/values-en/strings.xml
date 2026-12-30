@@ -458,6 +458,7 @@
     <string name="shop_empty_body">Add something below, or pick deals in Offers.</string>
     <string name="shop_nothing_title">Nothing here</string>
     <string name="shop_nothing_body">Everything is ticked or for another store.</string>
+    <string name="shop_price_each">Price per piece</string>
     <string name="shop_price">Price</string>
     <string name="shop_save_normal_price">Save as normal price</string>
     <string name="shop_price_verified">Price verified</string>

@@ -55,6 +55,7 @@
   "emptyBody": "Type an item above – or find something on offer.",
   "browseOffers": "See this week's offers",
   "sumEstimated": "~{{sum}} kr total (incl. estimates)",
+  "priceEachLabel": "Price per piece (kr)",
   "priceLabel": "Price (kr)",
   "priceInvalid": "Enter a price, e.g. 12.50",
   "saveAsNormal": "Save as normal price",

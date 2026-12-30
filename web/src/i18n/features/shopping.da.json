@@ -55,6 +55,7 @@
   "emptyBody": "Skriv en vare ovenfor – eller find noget på tilbud.",
   "browseOffers": "Se ugens tilbud",
   "sumEstimated": "~{{sum}} kr i alt (med skøn)",
+  "priceEachLabel": "Pris pr. stk. (kr)",
   "priceLabel": "Pris (kr)",
   "priceInvalid": "Skriv en pris, fx 12,50",
   "saveAsNormal": "Gem som normalpris",

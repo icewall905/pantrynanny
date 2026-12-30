@@ -204,7 +204,11 @@ private fun ShoppingItemDto.toListItem() = ShopListItem(
     estimatedPrice = estimatedPrice, priceSource = priceSource, lineTotal = lineTotal,
     saleEnded = saleEnded,
     storeOfferId = storeOfferId, storeOfferPrice = storeOfferPrice, storeOfferUntil = storeOfferUntil,
+    pieces = if (pricedPerPiece(unit)) quantity else 1.0,
 )
+
+/** Pieces, packages and unit-less items are priced per piece; weights and volumes as a whole. */
+private fun pricedPerPiece(unit: String?): Boolean = unit == null || unit == "pcs" || unit == "pkg"
 
 /** Same item for duplicate detection: tag stripped, case and spacing ignored. */
 private fun nameKey(name: String): String = offerListKey(parseItemName(name).title)
@@ -359,7 +363,7 @@ class ShoppingViewModel(c: AppContainer) : RemoteVm<ShoppingData>(c) {
 
     /** −/+ shows at once; quick taps coalesce (400 ms) into one PATCH of the final quantity. */
     fun setQuantity(i: ShoppingItemDto, q: Double) {
-        optimistic { list -> list.map { if (it.id == i.id) it.copy(quantity = q) else it } }
+        optimistic { list -> list.map { if (it.id == i.id) it.copy(quantity = q, lineTotal = null) else it } }
         // Only a job still in its delay is in the map, so a PATCH in flight is never cancelled.
         quantityJobs.remove(i.id)?.cancel()
         quantityJobs[i.id] = viewModelScope.launch {
@@ -804,6 +808,7 @@ fun ShoppingScreen(
             onSave = { name, store, icon, price, saveNormal -> vm.update(editDto, editEntry.store, name, store, icon, price, saveNormal) },
             onUse = { o -> vm.useOffer(editDto, o) },
             onUnlink = if (isLinked(editEntry, editDto.priceIsSale)) ({ vm.unlinkOffer(editDto, editEntry) }) else null,
+            pricePerPiece = pricedPerPiece(editDto.unit),
             onDelete = { remove(editEntry) },
         )
     } else if (editing != null && data != null) {
@@ -1102,10 +1107,12 @@ private fun Supporting(
         modifier = Modifier.padding(top = 2.dp),
     ) {
         val style = MaterialTheme.typography.bodySmall
+        // Prices are per piece; the row shows what the whole line costs.
+        val pieces = entry.item.pieces
         if (store != null) StoreBadge(store, Color(storeColor(store)), logo = logos[store], size = 16.dp)
         if (entry.price != null) {
             Row(Modifier.clickable(onClick = onEditPrice), verticalAlignment = Alignment.CenterVertically) {
-                Text("${formatKr(entry.price)} kr", style = style, fontWeight = FontWeight.SemiBold)
+                Text("${formatKr(entry.price * pieces)} kr", style = style, fontWeight = FontWeight.SemiBold)
                 if (entry.verified) {
                     Icon(
                         Icons.Filled.Check, stringResource(R.string.shop_price_verified),
@@ -1117,7 +1124,7 @@ private fun Supporting(
                 // the item's set price, beaten by a current offer at its store
                 val beatenDesc = stringResource(R.string.shop_set_price_beaten)
                 Text(
-                    "${formatKr(entry.endedPrice)} kr", style = style,
+                    "${formatKr(entry.endedPrice * pieces)} kr", style = style,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     textDecoration = TextDecoration.LineThrough,
                     modifier = Modifier.semantics { contentDescription = beatenDesc },
@@ -1127,17 +1134,21 @@ private fun Supporting(
             if (entry.endedPrice != null) {
                 val endedDesc = stringResource(R.string.shop_sale_expired)
                 Text(
-                    "${formatKr(entry.endedPrice)} kr", style = style,
+                    "${formatKr(entry.endedPrice * pieces)} kr", style = style,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     textDecoration = TextDecoration.LineThrough,
                     modifier = Modifier.semantics { contentDescription = endedDesc },
                 )
             }
             if (entry.estimate != null) Text(
-                "~${formatKr(entry.estimate)} kr", style = style,
+                "~${formatKr(entry.estimate * pieces)} kr", style = style,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 modifier = Modifier.clickable(onClick = onEditPrice),
             )
+        }
+        val each = entry.price ?: entry.estimate
+        if (each != null && pieces != 1.0) {
+            Text("${QuantityMath.format(pieces)} × ${formatKr(each)} kr", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (entry.ended) {
             Text(stringResource(R.string.shop_offer_ended), style = style, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
@@ -1345,6 +1356,7 @@ private fun EditSheet(
     onUse: (Offer) -> Unit,
     /** null = the item is not linked to an offer */
     onUnlink: (() -> Unit)?,
+    pricePerPiece: Boolean,
     onDelete: () -> Unit,
 ) {
     var title by remember(entry.item.id) { mutableStateOf(entry.title) }
@@ -1410,7 +1422,7 @@ private fun EditSheet(
                 OutlinedTextField(
                     value = priceText,
                     onValueChange = { priceText = it.filter { c -> c.isDigit() || c == ',' || c == '.' } },
-                    label = { Text(stringResource(R.string.shop_price)) },
+                    label = { Text(stringResource(if (pricePerPiece) R.string.shop_price_each else R.string.shop_price)) },
                     placeholder = {
                         (entry.price ?: entry.estimate)?.let { Text("${if (entry.price == null) "~" else ""}${formatKr(it)}") }
                     },

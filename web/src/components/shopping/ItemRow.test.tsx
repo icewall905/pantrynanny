@@ -35,6 +35,23 @@ describe('ItemRow price', () => {
     expect(onPrice).toHaveBeenCalledWith(19.5, true)
   })
 
+  it('takes the price per piece and shows it times the quantity', () => {
+    const onPrice = renderRow({ quantity: 4, price: 3, price_source: 'manual', line_total: 12 })
+    expect(screen.getByText('4 × 3 kr')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('12 kr'))
+    const field = screen.getByLabelText('Pris pr. stk. (kr)') as HTMLInputElement
+    expect(field.value).toBe('3')
+    fireEvent.change(field, { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: /Gem$/ }))
+    expect(onPrice).toHaveBeenCalledWith(5, false)
+  })
+
+  it('shows the price of a weight as it is', () => {
+    renderRow({ quantity: 500, unit: 'g', price: 40, price_source: 'manual' })
+    expect(screen.getByText('40 kr')).toBeInTheDocument()
+    expect(screen.queryByText(/×/)).toBeNull()
+  })
+
   it('shows a real price without ~ and the normal-price box unticked', () => {
     renderRow({ price: 12, price_source: 'manual' })
     expect(screen.queryByText(/~/)).toBeNull()

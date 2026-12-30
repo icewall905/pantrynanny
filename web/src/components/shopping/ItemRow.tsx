@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Minus, Plus, Trash2 } from 'lucide-react'
 import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
-import { AISLE_BY_ID, estimateOf, formatKr, ownPrice, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
+import { AISLE_BY_ID, estimateOf, formatKr, ownPrice, pricedPerPiece, qtyFactor, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
 import { cn, formatQty } from '../../lib/format'
 import { ZoomButton } from '../offers/ImageZoom'
 import { PriceEditor } from './PriceEditor'
@@ -137,6 +137,9 @@ export function ItemRow({
   const soon = !entry.ended && entry.endsSoon ? validityText(entry.validityLabel, lang) : null
   const note = item.note?.trim()
   const estimate = estimateOf(item, entry.price)
+  // Prices are per piece; the row shows what the whole line costs.
+  const pieces = qtyFactor(item)
+  const each = entry.price ?? estimate?.price
   const priceBtn =
     'rounded px-0.5 tabular-nums focus-visible:outline-2 focus-visible:outline-leaf-500 ' + (onPrice ? 'hover:bg-cream-200' : '')
   return (
@@ -166,12 +169,12 @@ export function ItemRow({
                 aria-label={t('shopping.editPrice', { name: item.name })}
                 className={cn(priceBtn, 'font-semibold')}
               >
-                {formatKr(entry.price)} kr
+                {formatKr(entry.price * pieces)} kr
               </button>
             )}
             {entry.oldSalePrice != null && (
               <span className="text-ink-500 line-through" title={t(item.store_offer_price != null ? 'shopping.setPriceBeaten' : 'shopping.saleEnded')}>
-                {formatKr(entry.oldSalePrice)} kr
+                {formatKr(entry.oldSalePrice * pieces)} kr
               </span>
             )}
             {estimate && (
@@ -179,12 +182,17 @@ export function ItemRow({
                 type="button"
                 disabled={!onPrice}
                 onClick={() => setPricing(true)}
-                aria-label={t('shopping.editEstimate', { name: item.name, price: formatKr(estimate.price) }) + (estimate.verified ? `, ${t('shopping.verified')}` : '')}
+                aria-label={t('shopping.editEstimate', { name: item.name, price: formatKr(estimate.price * pieces) }) + (estimate.verified ? `, ${t('shopping.verified')}` : '')}
                 className={cn(priceBtn, 'text-ink-500')}
               >
-                ~{formatKr(estimate.price)} kr
+                ~{formatKr(estimate.price * pieces)} kr
                 {estimate.verified && <Check className="ml-0.5 inline size-3 text-leaf-600" strokeWidth={3} aria-hidden />}
               </button>
+            )}
+            {each != null && pieces !== 1 && (
+              <span className="text-ink-500 tabular-nums">
+                {formatQty(pieces, i18n.language)} × {formatKr(each)} kr
+              </span>
             )}
             {entry.ended ? (
               <span className="font-semibold text-tomato-600">{t('shopping.offerEnded')}</span>
@@ -211,6 +219,7 @@ export function ItemRow({
           <PriceEditor
             initial={ownPrice(item) ?? entry.price}
             estimate={!!estimate}
+            each={pricedPerPiece(item)}
             onCancel={() => setPricing(false)}
             onSave={(price, normal) => {
               setPricing(false)

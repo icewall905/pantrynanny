@@ -41,6 +41,8 @@ data class ListItem(
     val storeOfferId: String? = null,
     val storeOfferPrice: Double? = null,
     val storeOfferUntil: String? = null,
+    /** What a price is multiplied by: the quantity for pieces and packages, 1 for weights and volumes. */
+    val pieces: Double = 1.0,
 )
 
 // Offers in LifeHub add items as "Name (Store - 12.50kr)"; split that back into its parts.
@@ -136,7 +138,7 @@ data class Entry(
     val endsSoon: Boolean,
     /** The linked offer's dates, when known. */
     val validity: Validity?,
-    /** Line total counted in sums: server line_total, else [price]; null = unknown. */
+    /** Line total counted in sums: server line_total, else [price] x pieces; null = unknown. */
     val lineTotal: Double? = null,
     /** Set when [price] is null and the server's estimate is shown ("~25 kr"). */
     val estimate: Double? = null,
@@ -219,9 +221,9 @@ fun enrichItems(
         val price = ownPrice ?: (if (item.saleEnded) null else parsed.price) ?: offer?.price
         val estimate = if (price == null) item.estimatedPrice else null
         val lineTotal = when {
-            ownPrice != null -> item.lineTotal ?: ownPrice
-            price != null -> price // local offer / tag price: offer precedence over an estimate
-            else -> item.lineTotal ?: estimate
+            ownPrice != null -> item.lineTotal ?: (ownPrice * item.pieces)
+            price != null -> price * item.pieces // local offer / tag price: offer precedence over an estimate
+            else -> item.lineTotal ?: estimate?.let { it * item.pieces }
         }
         Entry(
             item = item,

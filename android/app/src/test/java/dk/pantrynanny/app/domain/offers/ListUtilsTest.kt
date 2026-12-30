@@ -203,6 +203,12 @@ class ListUtilsTest {
         assertEquals(15.0, e.lineTotal!!, 0.0)
     }
 
+    @Test fun pricesCountPerPiece() {
+        assertEquals(12.0, enrich(ListItem("1", "Ginger ale", price = 3.0, pieces = 4.0)).single().lineTotal!!, 0.0)
+        assertEquals(12.0, enrich(ListItem("1", "Ginger ale (Netto - 3kr)", pieces = 4.0)).single().lineTotal!!, 0.0)
+        assertEquals(12.0, enrich(ListItem("1", "Ginger ale", estimatedPrice = 3.0, pieces = 4.0)).single().lineTotal!!, 0.0)
+    }
+
     @Test fun totalsSumLineTotalsAndFlagEstimates() {
         val exact = enrich(ListItem("1", "Brød", price = 20.0, lineTotal = 40.0), ListItem("2", "Smør", price = 15.0))
         assertEquals(55.0 to false, sumTotals(exact))
