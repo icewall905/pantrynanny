@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30 – shopping −/+ lands on whole numbers
+
+- −/+ on a shopping item with a fractional quantity (e.g. 1.5 added by another app) goes to the next whole number
+  (2 or 1) instead of keeping the fraction (web and Android).
+
 ## 2026-12-02 – offers at the item's store beat its set price
 
 - Shopping items with a store get `store_offer_id` / `store_offer_price` / `store_offer_until` when a current offer

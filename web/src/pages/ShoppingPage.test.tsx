@@ -86,6 +86,18 @@ describe('ShoppingPage', () => {
     expect(patches('/shopping/s1')[1].headers['If-Match']).toBeUndefined()
   })
 
+  it.each([
+    ['Flere Mælk', 2],
+    ['Færre Mælk', 1],
+  ])('steps a fractional quantity (1.5) to a whole number: %s', async (button, quantity) => {
+    calls = mockFetch({ ...routes, 'GET /shopping': [{ ...base, id: 's1', name: 'Mælk', quantity: 1.5, category_id: 'c1', checked: false }] })
+    const user = userEvent.setup()
+    renderApp(<ShoppingPage />)
+    await user.click(await screen.findByRole('button', { name: button }))
+    await waitFor(() => expect(patches('/shopping/s1').length).toBe(1))
+    expect(patches('/shopping/s1')[0].body).toEqual({ quantity })
+  })
+
   it('puts ticked items into stock after confirming, then clears them', async () => {
     const user = userEvent.setup()
     renderApp(<ShoppingPage />)

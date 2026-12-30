@@ -66,7 +66,7 @@ export function ItemIcon({ entry, icon = entry.item.icon, dim, size = 'md' }: { 
   )
 }
 
-export function QuantityStepper({ item, onQuantity }: { item: ShoppingItem; onQuantity: (q: number) => void }) {
+export function QuantityStepper({ item, onStep }: { item: ShoppingItem; onStep: (direction: 1 | -1) => void }) {
   const { t, i18n } = useTranslation()
   return (
     <div className="flex shrink-0 items-center rounded-full bg-cream-200/60">
@@ -74,7 +74,7 @@ export function QuantityStepper({ item, onQuantity }: { item: ShoppingItem; onQu
         type="button"
         aria-label={t('shopping.less', { name: item.name })}
         disabled={item.quantity <= 1}
-        onClick={() => onQuantity(item.quantity - 1)}
+        onClick={() => onStep(-1)}
         className="grid size-9 place-items-center rounded-full hover:bg-cream-200 disabled:opacity-30"
       >
         <Minus className="size-4" />
@@ -86,7 +86,7 @@ export function QuantityStepper({ item, onQuantity }: { item: ShoppingItem; onQu
       <button
         type="button"
         aria-label={t('shopping.more', { name: item.name })}
-        onClick={() => onQuantity(item.quantity + 1)}
+        onClick={() => onStep(1)}
         className="grid size-9 place-items-center rounded-full hover:bg-cream-200"
       >
         <Plus className="size-4" />
@@ -104,7 +104,7 @@ export function ItemRow({
   onEdit,
   onDelete,
   onUseDeal,
-  onQuantity,
+  onStep,
   onPrice,
 }: {
   entry: Entry<ShoppingItem>
@@ -115,7 +115,7 @@ export function ItemRow({
   onEdit: () => void
   onDelete: () => void
   onUseDeal: (o: Offer) => void
-  onQuantity: (q: number) => void
+  onStep: (direction: 1 | -1) => void
   onPrice?: (price: number | null, saveAsNormal: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
@@ -218,7 +218,7 @@ export function ItemRow({
           </span>
         )
       ) : (
-        <QuantityStepper item={item} onQuantity={onQuantity} />
+        <QuantityStepper item={item} onStep={onStep} />
       )}
       <button
         type="button"

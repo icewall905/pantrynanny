@@ -1134,14 +1134,14 @@ private fun Supporting(
 private fun QuantityStepper(i: ShoppingItemDto, onQuantity: (Double) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(
-            onClick = { if (i.quantity > 1) onQuantity(i.quantity - 1) },
+            onClick = { if (i.quantity > 1) onQuantity(QuantityMath.stepWhole(i.quantity, up = false)) },
             enabled = i.quantity > 1,
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier.size(36.dp),
         ) { Text("−", fontSize = 18.sp) }
         Text("${QuantityMath.format(i.quantity)} ${unitLabel(i.unit)}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
         TextButton(
-            onClick = { onQuantity(i.quantity + 1) },
+            onClick = { onQuantity(QuantityMath.stepWhole(i.quantity, up = true)) },
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier.size(36.dp),
         ) { Text("+", fontSize = 18.sp) }

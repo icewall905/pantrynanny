@@ -99,7 +99,7 @@ export default function ShoppingPage() {
       onEdit={() => setEditing(e.item.id)}
       onDelete={() => void act.remove(e.item)}
       onUseDeal={(o) => void act.linkOffer(e.item, o)}
-      onQuantity={(q) => act.stepQuantity(e.item.id, q - e.item.quantity)}
+      onStep={(direction) => act.stepQuantity(e.item.id, direction)}
       onPrice={(price, normal) => void act.setPrice(e.item, price, normal)}
     />
   )

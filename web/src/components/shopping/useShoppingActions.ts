@@ -10,6 +10,7 @@ import { keys } from '../../api/queries'
 import type { ShoppingItem } from '../../api/types'
 import { useAddOfferToList, useLinkShoppingItemToOffer, type Offer } from '../../api/offers'
 import { ANY_STORE_VALUE, formatKr, ownPrice, offerListKey, parseItemName } from '../../lib/offers'
+import { stepWhole } from '../../lib/format'
 import { useToast } from '../Toast'
 
 /** Same item for duplicate detection: tag stripped, case and spacing ignored. */
@@ -180,10 +181,10 @@ export function useShoppingActions() {
   }
 
   /** −/+ shows at once (from the current cache value); quick taps coalesce into one PATCH. */
-  const stepQuantity = (id: string, delta: number) => {
+  const stepQuantity = (id: string, direction: 1 | -1) => {
     const item = find(id)
     if (!item) return
-    const quantity = item.quantity + delta
+    const quantity = stepWhole(item.quantity, direction)
     if (!(quantity > 0)) return
     void qc.cancelQueries({ queryKey: keys.shopping })
     if (!qtyBase.current.has(id)) qtyBase.current.set(id, item)
