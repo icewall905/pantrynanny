@@ -14,7 +14,7 @@ function renderRow(over: Partial<ShoppingItem>, onPrice = vi.fn()) {
   const [entry] = enrichItems([{ ...base, ...over }], [])
   render(
     <ul>
-      <ItemRow entry={entry} showStore={false} atStore={null} logos={new Map()} onToggle={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onUseDeal={vi.fn()} onStep={vi.fn()} onPrice={onPrice} />
+      <ItemRow entry={entry} showStore={false} atStore={null} logos={new Map()} onToggle={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onShowDeal={vi.fn()} onStep={vi.fn()} onPrice={onPrice} />
     </ul>,
   )
   return onPrice

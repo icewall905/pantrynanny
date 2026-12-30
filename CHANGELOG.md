@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-30 – look at an offer before buying it there
+
+- Clicking the offer hint on a shopping item opens a close-up of the offer (picture, price, unit price, dates) with
+  "Buy here" and Cancel. The item is linked to the offer and its store only on "Buy here" (web and Android).
+- Small offer pictures (list rows, suggestions, edit dialog, deals) and the close-up open full screen on click.
+- "Unlink" in the edit dialog of a linked item makes it a plain one again, without the offer's store and price.
+
 ## 2026-12-30 – shopping −/+ lands on whole numbers
 
 - −/+ on a shopping item with a fractional quantity (e.g. 1.5 added by another app) goes to the next whole number

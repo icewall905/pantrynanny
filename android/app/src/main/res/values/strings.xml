@@ -8,6 +8,7 @@
     <string name="nav_inventory">Lager</string>
     <string name="nav_settings">Indstillinger</string>
     <string name="back">Tilbage</string>
+    <string name="close">Luk</string>
     <string name="cancel">Annuller</string>
     <string name="save">Gem</string>
     <string name="edit">Rediger</string>
@@ -465,6 +466,11 @@
     <string name="shop_icon">Ikon</string>
     <string name="shop_icon_auto">Auto</string>
     <string name="shop_offers_now">På tilbud nu</string>
+    <string name="shop_buy_here">Køb her</string>
+    <string name="offers_enlarge">Forstør billedet</string>
+    <string name="shop_linked_to">Koblet til et tilbud</string>
+    <string name="shop_unlink">Fjern kobling</string>
+    <string name="shop_unlinked">%1$s er ikke længere koblet til et tilbud</string>
     <string name="shop_use">Brug</string>
     <!-- T6 shopping list (end) -->
     <string name="field_pieces_per_package">Stk. pr. pakke</string>

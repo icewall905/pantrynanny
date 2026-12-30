@@ -158,14 +158,23 @@ describe('ShoppingPage', () => {
     expect(calls.find((c) => c.path === '/shopping/from-offer')!.body).toEqual({ offer_id: 'o1' })
   })
 
-  it('shows a deal hint for plain items and links it in place', async () => {
+  it('shows a deal hint for plain items; clicking opens the offer and only "Køb her" links it', async () => {
     calls = mockFetch(withOffers)
     const user = userEvent.setup()
     renderApp(<ShoppingPage />)
-    const hint = await screen.findByRole('button', { name: 'Kobl Mælk til tilbuddet i Netto til 12,50 kr' })
+    const hint = await screen.findByRole('button', { name: 'Se tilbuddet på Mælk i Netto til 12,50 kr' })
     expect(hint).toHaveTextContent('På tilbud i Netto 12,50 kr')
     await user.click(hint)
+    const dialog = await screen.findByRole('dialog', { name: 'Arla mælk 1 l' })
+    expect(within(dialog).getByText('12,50 kr')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Annuller' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(patches('/shopping/s1')).toHaveLength(0)
+
+    await user.click(hint)
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Køb her' }))
     await waitFor(() => expect(patches('/shopping/s1').length).toBe(1))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(patches('/shopping/s1')[0].body).toEqual({ offer_id: 'o1' })
     expect(patches('/shopping/s1')[0].headers['If-Match']).toBe('1')
   })
@@ -204,6 +213,53 @@ describe('ShoppingPage', () => {
     await waitFor(() => expect(patches('/shopping/s1').length).toBe(1))
     expect(patches('/shopping/s1')[0].body).toEqual({ icon: '🥛', note: 'let' })
     expect(patches('/shopping/s1')[0].headers['If-Match']).toBe('1')
+  })
+
+  it.each([
+    ['linked by id', { name: 'Arla mælk 1 l', store: 'Netto', offer_id: 'o1', price: 12.5, price_is_sale: true }, { offer_id: null, store: null, price: null }],
+    ['with a store of its own', { name: 'Arla mælk 1 l', store: 'Lidl', offer_id: 'o1', price: 12.5, price_is_sale: true }, { offer_id: null, price: null }],
+    ['with LifeHub’s tag', { name: 'Arla mælk 1 l (Netto - 12.50kr)' }, { offer_id: null, name: 'Arla mælk 1 l', store: null, price: null }],
+    ['offer gone', { name: 'Arla mælk 1 l', store: 'Netto', offer_id: 'gone', price: 12.5, price_is_sale: true, sale_ended: true }, { offer_id: null, store: null, price: null }],
+  ])('unlinks an item from its offer: %s', async (_case, item, body) => {
+    calls = mockFetch({ ...withOffers, 'GET /shopping': [{ ...base, id: 's1', quantity: 1, category_id: null, checked: false, ...item }] })
+    const user = userEvent.setup()
+    renderApp(<ShoppingPage />)
+    await user.click(await screen.findByRole('button', { name: /^Ret Arla mælk 1 l/ }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Fjern kobling' }))
+    await waitFor(() => expect(patches('/shopping/s1').length).toBe(1))
+    expect(patches('/shopping/s1')[0].body).toEqual(body)
+    expect(patches('/shopping/s1')[0].headers['If-Match']).toBe('1')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('has no unlink on a plain item', async () => {
+    calls = mockFetch(withOffers)
+    const user = userEvent.setup()
+    renderApp(<ShoppingPage />)
+    await user.click(await screen.findByRole('button', { name: 'Ret Mælk' }))
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Fjern kobling' })).not.toBeInTheDocument()
+  })
+
+  it('enlarges offer pictures; Escape closes only the picture', async () => {
+    const pictured = { ...offer, image_url: '/api/offers/image?url=x' }
+    calls = mockFetch({ ...withOffers, 'GET /offers/browse': { offers: [pictured], freshness: {}, fetchedAt: '2026-11-30T00:00:00Z' } })
+    const user = userEvent.setup()
+    renderApp(<ShoppingPage />)
+    await user.click(await screen.findByRole('button', { name: /Se tilbuddet på Mælk/ }))
+    await user.click(screen.getByRole('button', { name: 'Forstør billedet af Arla mælk 1 l' }))
+    expect(screen.getByRole('img', { name: 'Arla mælk 1 l' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('img', { name: 'Arla mælk 1 l' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Køb her' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    // a suggestion's picture opens without adding the offer
+    await user.type(screen.getByRole('combobox'), 'arla')
+    await user.click(await screen.findByTestId('zoom-suggestion'))
+    expect(screen.getByRole('img', { name: 'Arla mælk 1 l' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Luk' }))
+    expect(screen.queryByRole('img', { name: 'Arla mælk 1 l' })).not.toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
   it('stores "any store" as "*" on an item whose offer implies a store', async () => {

@@ -6,12 +6,13 @@ import { ClipboardCopy, Download, Lightbulb, PackageCheck, Plus, Tag, Trash2 } f
 import { get } from '../api/client'
 import { keys, useCategories, useShopping } from '../api/queries'
 import type { InventoryItem, Product, ShoppingItem } from '../api/types'
-import { useOffers } from '../api/offers'
+import { useOffers, type Offer } from '../api/offers'
 import { useToast } from '../components/Toast'
 import { Button, EmptyState, ErrorState, ListSkeleton } from '../components/ui'
 import { shoppingToText } from '../lib/format'
 import { enrichItems, entriesTotal, groupEntries, offersOnList, storeLogos, type Entry } from '../lib/offers'
 import { AddBar } from '../components/shopping/AddBar'
+import { DealDialog } from '../components/shopping/DealDialog'
 import { EditItemDialog } from '../components/shopping/EditItemDialog'
 import { GroupHeader } from '../components/shopping/GroupHeader'
 import { ItemRow } from '../components/shopping/ItemRow'
@@ -34,9 +35,11 @@ export default function ShoppingPage() {
   const { groupBy, setGroupBy, sort, setSort, atStore, setAtStore } = useShoppingPrefs()
 
   const [editing, setEditing] = useState<string | null>(null)
+  const [viewingDeal, setViewingDeal] = useState<{ itemId: string; offer: Offer } | null>(null)
   const [pickingStore, setPickingStore] = useState(false)
   const [putAway, setPutAway] = useState(false)
   const closeEdit = useCallback(() => setEditing(null), [])
+  const closeDeal = useCallback(() => setViewingDeal(null), [])
   const closePicker = useCallback(() => setPickingStore(false), [])
   const closePutAway = useCallback(() => setPutAway(false), [])
 
@@ -98,13 +101,15 @@ export default function ShoppingPage() {
       onToggle={() => void act.toggle(e.item)}
       onEdit={() => setEditing(e.item.id)}
       onDelete={() => void act.remove(e.item)}
-      onUseDeal={(o) => void act.linkOffer(e.item, o)}
+      onShowDeal={(offer) => setViewingDeal({ itemId: e.item.id, offer })}
       onStep={(direction) => act.stepQuantity(e.item.id, direction)}
       onPrice={(price, normal) => void act.setPrice(e.item, price, normal)}
     />
   )
 
   const editEntry = editing ? entries.find((e) => e.item.id === editing) : undefined
+  // the current list item, so linking uses its latest version; gone or ticked meanwhile = no dialog
+  const dealItem = viewingDeal ? items.find((i) => i.id === viewingDeal.itemId && !i.checked) : undefined
 
   return (
     <>
@@ -251,7 +256,16 @@ export default function ShoppingPage() {
           onClose={closeEdit}
           onSave={(c) => void act.update(editEntry.item, editEntry.store, c)}
           onUse={(o) => void act.linkOffer(editEntry.item, o)}
+          onUnlink={() => void act.unlinkOffer(editEntry)}
           onDelete={() => void act.remove(editEntry.item)}
+        />
+      )}
+      {viewingDeal && dealItem && (
+        <DealDialog
+          offer={viewingDeal.offer}
+          logo={logos.get(viewingDeal.offer.store_name)}
+          onClose={closeDeal}
+          onBuy={() => void act.linkOffer(dealItem, viewingDeal.offer)}
         />
       )}
       {pickingStore && (

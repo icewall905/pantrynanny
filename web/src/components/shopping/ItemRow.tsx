@@ -5,6 +5,7 @@ import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
 import { AISLE_BY_ID, estimateOf, formatKr, ownPrice, langOf, storeColor, textOn, validityText, type Entry } from '../../lib/offers'
 import { cn, formatQty } from '../../lib/format'
+import { ZoomButton } from '../offers/ImageZoom'
 import { PriceEditor } from './PriceEditor'
 
 /** Round tick button (role checkbox). */
@@ -44,7 +45,14 @@ export function StoreBadge({ store, logo, className }: { store: string; logo?: s
   )
 }
 
-export function OfferImage({ src, className }: { src: string | null | undefined; className?: string }) {
+/** `zoomName` (what the picture shows) makes it clickable: full screen. */
+export function OfferImage({ src, className, zoomName }: { src: string | null | undefined; className?: string; zoomName?: string }) {
+  if (src && zoomName)
+    return (
+      <ZoomButton src={src} name={zoomName} className="shrink-0">
+        <OfferImage src={src} className={className} />
+      </ZoomButton>
+    )
   return src ? (
     <img src={src} alt="" loading="lazy" className={cn('shrink-0 rounded-xl bg-white object-contain', className)} />
   ) : (
@@ -58,7 +66,7 @@ export function OfferImage({ src, className }: { src: string | null | undefined;
 export function ItemIcon({ entry, icon = entry.item.icon, dim, size = 'md' }: { entry: Entry; icon?: string | null; dim?: boolean; size?: 'md' | 'lg' }) {
   const box = size === 'lg' ? 'size-14 text-3xl' : 'size-11 text-[22px]'
   const image = entry.offer?.image_url
-  if (!icon && image) return <OfferImage src={image} className={cn(box, dim && 'opacity-50')} />
+  if (!icon && image) return <OfferImage src={image} zoomName={entry.offer?.product_name} className={cn(box, dim && 'opacity-50')} />
   return (
     <span aria-hidden className={cn('grid shrink-0 place-items-center rounded-xl bg-cream-200/80', box, dim && 'opacity-50')}>
       {icon || AISLE_BY_ID[entry.aisle]?.emoji || '🛍️'}
@@ -103,7 +111,7 @@ export function ItemRow({
   onToggle,
   onEdit,
   onDelete,
-  onUseDeal,
+  onShowDeal,
   onStep,
   onPrice,
 }: {
@@ -114,7 +122,8 @@ export function ItemRow({
   onToggle: () => void
   onEdit: () => void
   onDelete: () => void
-  onUseDeal: (o: Offer) => void
+  /** the offer hint was clicked: show the offer, nothing is linked yet */
+  onShowDeal: (o: Offer) => void
   onStep: (direction: 1 | -1) => void
   onPrice?: (price: number | null, saveAsNormal: boolean) => void
 }) {
@@ -185,8 +194,8 @@ export function ItemRow({
             {deal && (
               <button
                 type="button"
-                onClick={() => onUseDeal(deal)}
-                aria-label={t('shopping.useDeal', { name: entry.title, store: deal.store_name, price: formatKr(deal.price) })}
+                onClick={() => onShowDeal(deal)}
+                aria-label={t('shopping.showDeal', { name: entry.title, store: deal.store_name, price: formatKr(deal.price) })}
                 className="max-w-full truncate rounded-full bg-leaf-50 px-2 py-0.5 font-semibold text-leaf-700 hover:bg-leaf-100"
               >
                 💡{' '}

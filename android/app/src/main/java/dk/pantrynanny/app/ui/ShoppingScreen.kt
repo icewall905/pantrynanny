@@ -107,7 +107,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Checkbox
 import dk.pantrynanny.app.domain.offers.sumTotals
+import dk.pantrynanny.app.domain.offers.isLinked
 import dk.pantrynanny.app.domain.offers.parsePrice
+import dk.pantrynanny.app.domain.offers.unlinkPlan
 import dk.pantrynanny.app.domain.offers.plainPrice
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -161,6 +163,7 @@ import dk.pantrynanny.app.ui.design.StickyGroupHeader
 import dk.pantrynanny.app.ui.design.StoreBadge
 import dk.pantrynanny.app.ui.design.SwipeRow
 import dk.pantrynanny.app.ui.design.TickCircle
+import dk.pantrynanny.app.ui.offers.DealSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -419,6 +422,20 @@ class ShoppingViewModel(c: AppContainer) : RemoteVm<ShoppingData>(c) {
         }) { message(R.string.shop_added_offer, "${o.storeName} · ${formatKr(o.price)} kr") }
     }
 
+    /** Undo a link to an offer: the item goes back to a plain one, without the offer's store and price. */
+    fun unlinkOffer(i: ShoppingItemDto, entry: Entry) {
+        val plan = unlinkPlan(entry, i.priceIsSale)
+        val body = buildJsonObject {
+            put("offer_id", JsonNull)
+            plan.name?.let { put("name", JsonPrimitive(it)) }
+            if (plan.clearStore) put("store", JsonNull)
+            if (plan.clearPrice) put("price", JsonNull)
+        }
+        perform({ c.api.patch("api/shopping/${i.id}", body, ShoppingItemDto.serializer(), ifMatch = i.version) }) {
+            message(R.string.shop_unlinked, entry.title)
+        }
+    }
+
     fun delete(i: ShoppingItemDto) {
         optimistic { list -> list.filter { it.id != i.id } }
         val job = perform({ c.api.call("DELETE", "api/shopping/${i.id}") })
@@ -514,6 +531,7 @@ fun ShoppingScreen(
     var draft by rememberSaveable { mutableStateOf("") }
     var inputFocused by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
+    var viewingDeal by remember { mutableStateOf<Pair<String, Offer>?>(null) } // item id + its hinted offer
     var pickingStore by remember { mutableStateOf(false) }
     var confirmPutAway by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
@@ -731,7 +749,7 @@ fun ShoppingScreen(
                                     onToggle = { toggle(e) },
                                     onEdit = { editing = e.item.id },
                                     onDelete = { remove(e) },
-                                    onUseDeal = { o -> byId[e.item.id]?.let { vm.useOffer(it, o) } },
+                                    onShowDeal = { o -> viewingDeal = e.item.id to o },
                                     onQuantity = { q -> byId[e.item.id]?.let { vm.setQuantity(it, q) } },
                                     modifier = Modifier.animateItem(),
                                 )
@@ -757,7 +775,7 @@ fun ShoppingScreen(
                                     onToggle = { toggle(e) },
                                     onEdit = { editing = e.item.id },
                                     onDelete = { remove(e) },
-                                    onUseDeal = {},
+                                    onShowDeal = {},
                                     onQuantity = {},
                                     modifier = Modifier.animateItem(),
                                 )
@@ -785,11 +803,28 @@ fun ShoppingScreen(
             onDismiss = { editing = null },
             onSave = { name, store, icon, price, saveNormal -> vm.update(editDto, editEntry.store, name, store, icon, price, saveNormal) },
             onUse = { o -> vm.useOffer(editDto, o) },
+            onUnlink = if (isLinked(editEntry, editDto.priceIsSale)) ({ vm.unlinkOffer(editDto, editEntry) }) else null,
             onDelete = { remove(editEntry) },
         )
     } else if (editing != null && data != null) {
         // The item is gone (deleted here or elsewhere): close the sheet.
         LaunchedEffect(editing) { editing = null }
+    }
+
+    viewingDeal?.let { (id, offer) ->
+        // The current item, so linking uses its latest version.
+        val dto = byId[id]?.takeIf { !it.checked }
+        if (dto != null) {
+            DealSheet(
+                offer = offer,
+                logo = logos[offer.storeName],
+                onDismiss = { viewingDeal = null },
+                onBuy = { vm.useOffer(dto, offer) },
+            )
+        } else if (data != null) {
+            // Gone or ticked meanwhile: close the sheet.
+            LaunchedEffect(id) { viewingDeal = null }
+        }
     }
 
     if (pickingStore) {
@@ -1002,7 +1037,7 @@ private fun ItemRow(
     onToggle: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onUseDeal: (Offer) -> Unit,
+    onShowDeal: (Offer) -> Unit,
     onQuantity: (Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1031,7 +1066,7 @@ private fun ItemRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Supporting(entry, dto, showStore, atStore, logos, lang, onUseDeal = if (done) null else onUseDeal, onEditPrice = onEdit)
+                Supporting(entry, dto, showStore, atStore, logos, lang, onShowDeal = if (done) null else onShowDeal, onEditPrice = onEdit)
             }
             if (dto != null && !done) {
                 QuantityStepper(dto, onQuantity)
@@ -1054,7 +1089,7 @@ private fun Supporting(
     atStore: String?,
     logos: Map<String, String>,
     lang: OfferLang,
-    onUseDeal: ((Offer) -> Unit)?,
+    onShowDeal: ((Offer) -> Unit)?,
     onEditPrice: () -> Unit,
 ) {
     val store = entry.store.takeIf { showStore }
@@ -1123,7 +1158,7 @@ private fun Supporting(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .clip(RoundedCornerShape(PantryRadius.pill))
-                    .then(if (onUseDeal != null) Modifier.clickable { onUseDeal(deal) } else Modifier),
+                    .then(if (onShowDeal != null) Modifier.clickable { onShowDeal(deal) } else Modifier),
             )
         }
         if (note != null) Text(note, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1154,7 +1189,7 @@ private fun ItemIcon(entry: Entry, done: Boolean = false, size: Dp = 44.dp, icon
     val shape = RoundedCornerShape(PantryRadius.icon)
     val image = entry.offer?.imageUrl
     if (iconOverride == null && image != null) {
-        OfferImage(image, Modifier.size(size).clip(shape).alpha(alpha))
+        OfferImage(image, Modifier.size(size).clip(shape).alpha(alpha), zoomable = true)
     } else {
         Box(
             Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest).alpha(alpha),
@@ -1236,7 +1271,7 @@ private fun OfferSuggestions(
                     val v = o.validity()
                     ListItem(
                         modifier = Modifier.clickable { onPick(o) },
-                        leadingContent = { OfferImage(o.imageUrl, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))) },
+                        leadingContent = { OfferImage(o.imageUrl, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)), zoomable = true) },
                         headlineContent = { Text(o.productName, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) },
                         supportingContent = {
                             Text(
@@ -1308,6 +1343,8 @@ private fun EditSheet(
     onDismiss: () -> Unit,
     onSave: (name: String, store: String?, icon: String?, price: Double?, saveAsNormal: Boolean) -> Unit,
     onUse: (Offer) -> Unit,
+    /** null = the item is not linked to an offer */
+    onUnlink: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
     var title by remember(entry.item.id) { mutableStateOf(entry.title) }
@@ -1349,6 +1386,24 @@ private fun EditSheet(
                         keyboardActions = KeyboardActions(onDone = { save() }),
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+            if (onUnlink != null) {
+                item(key = "linked") {
+                    Surface(shape = RoundedCornerShape(PantryRadius.info), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                Text(stringResource(R.string.shop_linked_to), style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    listOfNotNull(entry.offer?.productName, entry.offer?.storeName ?: entry.store).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(onClick = { onUnlink(); close() }) { Text(stringResource(R.string.shop_unlink)) }
+                        }
+                    }
                 }
             }
             item(key = "price") {
@@ -1408,7 +1463,7 @@ private fun EditSheet(
                                 color = if (featured != null && o.key == featured.key) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                             ) {
                                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    OfferImage(o.imageUrl, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
+                                    OfferImage(o.imageUrl, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)), zoomable = true)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(o.productName, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)

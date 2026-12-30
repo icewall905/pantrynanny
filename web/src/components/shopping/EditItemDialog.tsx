@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Trash2 } from 'lucide-react'
+import { Check, Trash2, Unlink } from 'lucide-react'
 import type { ShoppingItem } from '../../api/types'
 import type { Offer } from '../../api/offers'
-import { capitalize, estimateOf, ownPrice, formatKr, parsePrice, ICONS, langOf, offerValidity, searchOffers, validityText, type Entry, type IndexedOffer } from '../../lib/offers'
+import { capitalize, estimateOf, ownPrice, formatKr, parsePrice, ICONS, isLinked, langOf, offerValidity, searchOffers, validityText, type Entry, type IndexedOffer } from '../../lib/offers'
 import { Button, Field, Input, Modal } from '../ui'
 import { cn } from '../../lib/format'
 import { ItemIcon, OfferImage } from './ItemRow'
 import type { EditChanges } from './useShoppingActions'
 
-/** Edit a list item: name, store (or any store), icon, note; link it to a matching offer; delete. */
+/** Edit a list item: name, store (or any store), icon, note; link it to a matching offer or unlink it; delete. */
 export function EditItemDialog({
   entry,
   stores,
@@ -18,6 +18,7 @@ export function EditItemDialog({
   onClose,
   onSave,
   onUse,
+  onUnlink,
   onDelete,
 }: {
   entry: Entry<ShoppingItem>
@@ -27,6 +28,7 @@ export function EditItemDialog({
   onClose: () => void
   onSave: (c: EditChanges) => void
   onUse: (o: Offer) => void
+  onUnlink: () => void
   onDelete: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -99,6 +101,26 @@ export function EditItemDialog({
             {(id) => <Input id={id} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />}
           </Field>
         </div>
+
+        {isLinked(entry) && (
+          <div className="flex items-center gap-3 rounded-2xl bg-leaf-50 p-3 ring-1 ring-leaf-100">
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-semibold text-leaf-700">{t('shopping.linkedTo')}</div>
+              <div className="truncate text-ink-700">
+                {[entry.offer?.product_name, entry.offer?.store_name ?? entry.store].filter(Boolean).join(' · ')}
+              </div>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => {
+                onUnlink()
+                onClose()
+              }}
+            >
+              <Unlink className="size-4" aria-hidden /> {t('shopping.unlink')}
+            </Button>
+          </div>
+        )}
 
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-ink-700">{t('shopping.store')}</legend>
@@ -175,7 +197,7 @@ export function EditItemDialog({
                 const vt = validityText(offerValidity(o).label, lang)
                 return (
                   <li key={o.id} className={cn('flex items-center gap-3 rounded-2xl p-2', featured?.id === o.id ? 'bg-leaf-50 ring-1 ring-leaf-100' : 'bg-cream-100')}>
-                    <OfferImage src={o.image_url} className="size-14" />
+                    <OfferImage src={o.image_url} zoomName={o.product_name} className="size-14" />
                     <div className="min-w-0 flex-1">
                       <div className="line-clamp-2 text-sm font-medium">{o.product_name}</div>
                       <div className="truncate text-xs text-ink-500">

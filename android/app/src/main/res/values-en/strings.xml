@@ -8,6 +8,7 @@
     <string name="nav_inventory">Inventory</string>
     <string name="nav_settings">Settings</string>
     <string name="back">Back</string>
+    <string name="close">Close</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
     <string name="edit">Edit</string>
@@ -465,6 +466,11 @@
     <string name="shop_icon">Icon</string>
     <string name="shop_icon_auto">Auto</string>
     <string name="shop_offers_now">On offer now</string>
+    <string name="shop_buy_here">Buy here</string>
+    <string name="offers_enlarge">Enlarge picture</string>
+    <string name="shop_linked_to">Linked to an offer</string>
+    <string name="shop_unlink">Unlink</string>
+    <string name="shop_unlinked">%1$s is no longer linked to an offer</string>
     <string name="shop_use">Use</string>
     <!-- T6 shopping list (end) -->
     <string name="field_pieces_per_package">Pieces per package</string>

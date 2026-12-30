@@ -44,6 +44,7 @@
   "save": "Gem",
   "unhide": "Vis igen",
   "hide": "Skjul",
+  "enlarge": "Forstør billedet af {{name}}",
   "share": "Del",
   "shareText": "{{name}} til {{price}} kr i {{store}}",
   "addToList": "Sæt på indkøbslisten",

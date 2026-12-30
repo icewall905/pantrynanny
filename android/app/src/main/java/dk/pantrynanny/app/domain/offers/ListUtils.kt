@@ -245,6 +245,29 @@ fun enrichItems(
     }
 }
 
+/** The item follows an offer: linked by id, by LifeHub's tag, by a sale price, or by name at its store. */
+fun isLinked(entry: Entry, priceIsSale: Boolean): Boolean =
+    entry.offer != null || entry.item.offerId != null || priceIsSale || parseItemName(entry.item.name).tagged
+
+/** What to change to make a linked item a plain one, besides dropping the offer. [name] null = keep. */
+data class UnlinkPlan(val name: String?, val clearStore: Boolean, val clearPrice: Boolean)
+
+/**
+ * The offer's store and price go with the link. A store the user chose that isn't the offer's stays,
+ * and so does their own price on an item that only follows its store's offer.
+ */
+fun unlinkPlan(entry: Entry, priceIsSale: Boolean): UnlinkPlan {
+    val tagged = parseItemName(entry.item.name).tagged
+    val own = entry.item.store?.ifBlank { null }
+    val offerStore = entry.offer?.storeName
+    val keepStore = own != null && offerStore != null && normalize(own) != normalize(offerStore)
+    return UnlinkPlan(
+        name = if (tagged) entry.title else null,
+        clearStore = !keepStore,
+        clearPrice = entry.item.offerId != null || priceIsSale || tagged,
+    )
+}
+
 /** Sum of the entries' line totals and whether any of them is only an estimate (show "~"). */
 fun sumTotals(entries: List<Entry>): Pair<Double, Boolean> {
     var sum = 0.0

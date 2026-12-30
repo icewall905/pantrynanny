@@ -2,6 +2,7 @@ import { memo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Heart, ShoppingCart } from 'lucide-react'
 import type { Offer } from '../../api/offers'
+import { ZoomButton } from './ImageZoom'
 import { useOfferLang } from './lang'
 import { cn } from '../../lib/format'
 import {
@@ -20,21 +21,21 @@ import {
   type Validity,
 } from '../../lib/offers'
 
-/** Product photo on a white tile (offer photos are cut out on white); aisle emoji when missing. */
-export function OfferImage({ offer, className }: { offer: Pick<Offer, 'image_url' | 'product_name' | 'ai_aisle'>; className?: string }) {
+/** Product photo on a white tile (offer photos are cut out on white); aisle emoji when missing. `zoom`: click shows it full screen. */
+export function OfferImage({ offer, className, zoom }: { offer: Pick<Offer, 'image_url' | 'product_name' | 'ai_aisle'>; className?: string; zoom?: boolean }) {
   const [broken, setBroken] = useState(false)
   const src = offer.image_url
+  const img = src && !broken && (
+    <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} className="size-full object-contain p-2" />
+  )
   return (
     <div className={cn('grid place-items-center overflow-hidden bg-white', className)}>
-      {src && !broken ? (
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onError={() => setBroken(true)}
-          className="size-full object-contain p-2"
-        />
+      {img && zoom ? (
+        <ZoomButton src={src!} name={offer.product_name} className="size-full min-h-0 min-w-0">
+          {img}
+        </ZoomButton>
+      ) : img ? (
+        img
       ) : (
         <span aria-hidden className="text-4xl">
           {AISLE_BY_ID[offerAisle(offer)]?.emoji ?? '🛍️'}
