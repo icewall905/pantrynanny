@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 – find recipes by ingredient over MCP
+
+- New MCP tool `find_recipes`: saved recipes by what goes in them, in Danish or English, without named ingredients, food groups or
+  cuisines, by diet, kind of dish and time. Each comes with its ingredient lines and what is not in the house. Read-only.
+
 ## 2027-01-02 – plan a recipe from the recipe list
 
 - Every recipe card (main list and search results) has a button that puts it on the meal plan. Its pop-up has the day
