@@ -209,6 +209,14 @@
     <string name="plan_no_deduction">Planlagte måltider trækkes ikke fra lageret. Brug “Lav den” på opskriften.</string>
     <string name="plan_subtitle">Planen ændrer aldrig lageret</string>
     <string name="plan_what">Hvad</string>
+    <string name="plan_shop_ask">Skal ingredienserne også på indkøbslisten?</string>
+    <string name="plan_shop_missing">Kun det, I ikke har hjemme (%1$s)</string>
+    <string name="plan_shop_none">I ser ud til at have det hele hjemme.</string>
+    <string name="planned_and_shopped">Sat på madplanen, og %1$s varer på indkøbslisten</string>
+    <string name="planned_nothing_to_buy">Sat på madplanen. Intet nyt til indkøbslisten.</string>
+    <string name="planned_not_shopped">Sat på madplanen, men ingredienserne kom ikke på indkøbslisten.</string>
+    <string name="yes">Ja</string>
+    <string name="no">Nej</string>
     <string name="planned">Sat på madplanen</string>
     <string name="prop_consume">Træk fra lageret</string>
     <string name="prop_plan">Planlæg</string>

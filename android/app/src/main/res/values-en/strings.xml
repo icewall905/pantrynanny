@@ -209,6 +209,14 @@
     <string name="plan_no_deduction">Planned meals are not taken out of stock. Use “Cook this” on the recipe.</string>
     <string name="plan_subtitle">Planning never changes stock</string>
     <string name="plan_what">What</string>
+    <string name="plan_shop_ask">Also add ingredients to shopping list?</string>
+    <string name="plan_shop_missing">Only what you don\'t have at home (%1$s)</string>
+    <string name="plan_shop_none">You seem to have everything at home.</string>
+    <string name="planned_and_shopped">Added to the meal plan, and %1$s items to the shopping list</string>
+    <string name="planned_nothing_to_buy">Added to the meal plan. Nothing new for the shopping list.</string>
+    <string name="planned_not_shopped">Added to the meal plan, but the ingredients could not be added to the shopping list.</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
     <string name="planned">Added to the meal plan</string>
     <string name="prop_consume">Take out of stock</string>
     <string name="prop_plan">Plan</string>
