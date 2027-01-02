@@ -108,3 +108,20 @@ async def test_gluten_knows_its_exceptions_and_porridge_is_no_dinner_idea(env):
     await add(env, "Risengrød", ["2 dl ris", "1 l mælk"])
     assert set(titles(await find(env, without=["gluten"]))) == {"Tacos", "Pasta pesto"}
     assert "Risengrød" in titles(await find(env, words=["grød"]))
+
+
+async def test_a_plain_meat_is_any_cut_of_it_but_not_its_stock(env):
+    await add(env, "Ris med lår", ["300 g ris", "500 g kyllingelår", "1 løg"])
+    await add(env, "Rice pot", ["1 cup rice", "2 boneless, skinless chicken thighs", "1 onion"])
+    await add(env, "Risotto", ["300 g ris", "1 l kyllingebouillon", "1 løg"])
+    await add(env, "Kyllingesalat", ["300 g kylling", "1 salat"])
+    page = await find(env, have=["chicken", "rice"])
+    assert set(titles(page)[:2]) == {"Ris med lår", "Rice pot"}
+    assert all(i["uses"] == ["chicken", "rice"] for i in page["items"][:2])
+    assert "500 g kyllingelår" not in str(
+        page["items"][titles(page).index("Ris med lår")].get("missing")
+    )
+    assert next(i for i in page["items"] if i["title"] == "Risotto")["uses"] == ["rice"]
+    assert "Risotto" not in titles(await find(env, have=["chicken"]))
+    # asked for as a cut, it is that cut
+    assert "Ris med lår" not in titles(await find(env, have=["chicken breast"]))
