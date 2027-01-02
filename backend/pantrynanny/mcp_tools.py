@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, ValidationError, field_validator
 from sqlalchemy import select
@@ -24,6 +24,7 @@ from .errors import AppError
 from .models import Recipe
 from .schemas.recipes import _labels
 from .services import prices as price_svc
+from .services import recipe_find
 from .services import recipes as recipe_svc
 from .services.inventory import list_inventory as inventory_views
 
@@ -53,6 +54,49 @@ class ListRecipesArgs(_Args):
     category: str | None = Field(default=None, max_length=40, description="Only this category")
     offset: int = Field(default=0, ge=0, le=100_000)
     limit: int = Field(default=50, ge=1, le=100)
+
+
+_Course = Literal[
+    "breakfast", "lunch", "dinner", "side", "dessert", "baking", "drink", "snack", "condiment"
+]
+
+
+class FindRecipesArgs(_Args):
+    text: str | None = Field(
+        default=None, max_length=500, description="What they said; ingredients are read from it"
+    )
+    have: list[str] = Field(
+        default_factory=list, max_length=20, description="Ingredients to use, Danish or English"
+    )
+    without: list[str] = Field(
+        default_factory=list,
+        max_length=40,
+        description='Ingredients or groups never to include: "mushrooms", "shellfish", "pork"',
+    )
+    cuisine: list[str] = Field(default_factory=list, max_length=5, description='"italian", ...')
+    not_cuisine: list[str] = Field(default_factory=list, max_length=10)
+    diet: Literal["vegetarian", "vegan", "pescatarian"] | None = None
+    words: list[str] = Field(
+        default_factory=list, max_length=10, description='Kind of dish, any of: "soup", "suppe"'
+    )
+    prefer: list[str] = Field(
+        default_factory=list,
+        max_length=10,
+        description='Ranked higher, not required: a tag, or "vegetarian" / "vegan"',
+    )
+    avoid: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description='Disliked, so ranked lower but not left out: "meat", "fish"',
+    )
+    courses: list[_Course] = Field(
+        default_factory=list, max_length=9, description="Default: dinner and lunch"
+    )
+    max_minutes: int | None = Field(default=None, ge=1, le=1000)
+    skip: list[uuid.UUID] = Field(
+        default_factory=list, max_length=50, description="Recipe ids already suggested"
+    )
+    limit: int = Field(default=5, ge=1, le=15)
 
 
 class ListInventoryArgs(_Args):
@@ -129,6 +173,35 @@ async def list_recipes(ctx: McpContext, a: ListRecipesArgs) -> str:
                     "categories": [clean(c, 40) for c in r.categories or []],
                 }
                 for r in page
+            ],
+        },
+    )
+
+
+async def find_recipes(ctx: McpContext, a: FindRecipesArgs) -> str:
+    """Saved recipes that fit what someone has and wants, best first."""
+    t = ctx.tool
+    args = a.model_dump(exclude={"skip", "text"}) | {"said": a.text, "skip": set(a.skip)}
+    res = await recipe_find.find(t.session, t.household_id, today=t.today, **args)
+    return _wrap(
+        "find_recipes",
+        {
+            "understood": [clean(x, 60) for x in res.understood],
+            "refused": [clean(x, 60) for x in res.refused],
+            "fitting": res.total,
+            "left_out": res.left_out,
+            "items": [
+                {
+                    "id": str(f.row.id),
+                    "title": clean(f.row.title, 200),
+                    "minutes": f.row.minutes,
+                    "servings": f.row.servings,
+                    "tags": [clean(x, 40) for x in f.row.tags[:8]],
+                    "uses": [clean(x, 60) for x in f.matched],
+                    "ingredients": [clean(x, 80) for x in f.row.raws[:30]],
+                    "not_in_house": [clean(x, 60) for x in f.missing],
+                }
+                for f in res.found
             ],
         },
     )
@@ -300,6 +373,15 @@ TOOLS: dict[str, McpTool] = {
             "with offset/limit. Filter by text, tag, category, or recipes missing a tag.",
             ListRecipesArgs,
             list_recipes,
+        ),
+        McpTool(
+            "find_recipes",
+            "Find saved recipes by what goes in them: ingredients to use (Danish or English), "
+            "ingredients, food groups or cuisines to leave out, diet, kind of dish, time. Best "
+            "first, with ingredient lines and what is not in the house. Use this for 'what can "
+            "I make with ...' and for ideas.",
+            FindRecipesArgs,
+            find_recipes,
         ),
         McpTool(
             "get_recipe",

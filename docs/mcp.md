@@ -42,6 +42,7 @@ the header `Authorization: Bearer <token>`.
 | `get_meal_plan` | planned meals from today, 1–14 days |
 | `what_can_we_cook` | saved recipes ranked by what is in stock |
 | `list_recipes` | id, title, servings, tags, categories; `query`, `tag`, `without_tag`, `category`, `offset`, `limit` (≤ 100) |
+| `find_recipes` | saved recipes by ingredient: `text` or `have[]`, `without[]` (ingredients or groups such as "shellfish"), `cuisine[]`, `not_cuisine[]`, `diet`, `words[]`, `courses[]`, `max_minutes`, `skip[]`, `limit` (≤ 15); each with its ingredient lines and `not_in_house` |
 | `get_recipe` | full recipe: ingredient lines with quantity/unit, steps, servings, tags |
 | `list_recipe_tags` | tags in use with counts |
 | `set_recipe_tags` | `recipe_id`, `add[]`, `remove[]` (case-insensitive, other tags kept, max 20) — full scope |
