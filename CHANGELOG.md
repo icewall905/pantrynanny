@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 – plan a recipe from the recipe list
+
+- Every recipe card (main list and search results) has a button that puts it on the meal plan. Its pop-up has the day
+  and meal, and asks "Also add ingredients to shopping list?": Yes also adds what is not at home (web and Android).
+
 ## 2026-12-30 – prices count per piece on the shopping list
 
 - A price on an item is for one piece; the row shows it times the quantity (4 × 3 kr = 12 kr), and the price fields

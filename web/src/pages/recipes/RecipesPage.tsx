@@ -1,11 +1,12 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, ChevronLeft, ChevronRight, Clock, Download, Link2, Plus, Puzzle, Sparkles } from 'lucide-react'
+import { BookOpen, CalendarPlus, ChevronLeft, ChevronRight, Clock, Download, Link2, Plus, Puzzle, Sparkles } from 'lucide-react'
 import { get, post, qs } from '../../api/client'
 import { COURSES, totalMinutes, type Course, type RecipeDraft, type RecipeSummary } from '../../api/recipes'
 import { Badge, Button, Chip, EmptyState, ErrorState, Field, Input, ListSkeleton, Modal, PageHeader, Tabs } from '../../components/ui'
+import { PlanDialog } from '../../components/recipes/PlanDialog'
 import { useToast } from '../../components/Toast'
 import { SearchField } from '../../components/SearchField'
 import { ApiError } from '../../api/client'
@@ -81,6 +82,8 @@ export default function RecipesPage() {
   const [importUrl] = useState(() => sp.get('import'))
   const [importOpen, setImportOpen] = useState(() => !!importUrl)
   const [extOpen, setExtOpen] = useState(false)
+  const [planning, setPlanning] = useState<RecipeSummary | null>(null)
+  const closePlan = useCallback(() => setPlanning(null), [])
   useEffect(() => {
     if (importUrl) put('import', null, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -202,8 +205,18 @@ export default function RecipesPage() {
         <>
           <ul className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 lg:grid-cols-3" data-testid="recipe-list">
             {paged.items.map((s) => (
-              <li key={s.recipe.id}>
+              <li key={s.recipe.id} className="relative">
                 <RecipeCard s={s} />
+                {/* beside the card's link, not inside it */}
+                <button
+                  type="button"
+                  aria-label={t('recipes.planNamed', { title: s.recipe.title })}
+                  title={t('recipes.planTitle')}
+                  onClick={() => setPlanning(s)}
+                  className="absolute top-2 right-2 grid size-11 place-items-center rounded-full bg-surface text-leaf-700 shadow-md ring-1 ring-cream-200 hover:bg-cream-100 focus-visible:outline-2 focus-visible:outline-leaf-500"
+                >
+                  <CalendarPlus className="size-5" aria-hidden />
+                </button>
               </li>
             ))}
           </ul>
@@ -217,6 +230,9 @@ export default function RecipesPage() {
             }}
           />
         </>
+      )}
+      {planning && (
+        <PlanDialog open onClose={closePlan} recipe={planning.recipe} servings={planning.recipe.servings} missing={planning.availability.missing} />
       )}
       <ImportDialog open={importOpen} initialUrl={importUrl} onClose={() => setImportOpen(false)} />
       <ExtensionDialog open={extOpen} onClose={() => setExtOpen(false)} />

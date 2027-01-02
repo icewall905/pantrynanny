@@ -4,12 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { CalendarPlus, ChefHat, Clock, ExternalLink, Minus, Pencil, Plus, ShoppingBasket, Trash2 } from 'lucide-react'
 import { del, get, patch, post } from '../../api/client'
-import { totalMinutes, type Availability, type IngredientAvailability, type Recipe, type Slot } from '../../api/recipes'
+import { totalMinutes, type Availability, type IngredientAvailability, type Recipe } from '../../api/recipes'
 import { useInvalidateStock } from '../../api/queries'
-import { Badge, Button, Card, ErrorState, Field, Input, ListSkeleton, Modal, Select } from '../../components/ui'
+import { Badge, Button, Card, ErrorState, Input, ListSkeleton, Modal } from '../../components/ui'
+import { PlanDialog } from '../../components/recipes/PlanDialog'
 import { useToast } from '../../components/Toast'
 import { enqueueOp } from '../../offline'
-import { cn, formatQty, todayISO } from '../../lib/format'
+import { cn, formatQty } from '../../lib/format'
 
 const TONE = { have: 'good', low: 'warn', missing: 'bad', swap: 'warn', staple: 'neutral', optional: 'neutral' } as const
 
@@ -311,54 +312,6 @@ function CookDialog({
           ))}
         </ul>
       )}
-    </Modal>
-  )
-}
-
-function PlanDialog({ open, onClose, recipe, servings }: { open: boolean; onClose: () => void; recipe: Recipe; servings: number }) {
-  const { t } = useTranslation()
-  const toast = useToast()
-  const qc = useQueryClient()
-  const [day, setDay] = useState(() => todayISO())
-  const [slot, setSlot] = useState<Slot>('dinner')
-  const save = useMutation({
-    mutationFn: () => post('/meal-plan', { day, slot, recipe_id: recipe.id, servings }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['meal-plan'] })
-      toast.push(t('recipes.planned'), 'success')
-      onClose()
-    },
-    onError: () => toast.push(t('common.saveFailed'), 'error'),
-  })
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={t('recipes.planTitle')}
-      footer={
-        <>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
-            {t('common.save')}
-          </Button>
-        </>
-      }
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={t('plan.day')}>{(id) => <Input id={id} type="date" value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
-        <Field label={t('plan.slot')}>
-          {(id) => (
-            <Select id={id} value={slot} onChange={(e) => setSlot(e.target.value as Slot)}>
-              {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map((s) => (
-                <option key={s} value={s}>
-                  {t(`plan.slot_${s}`)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      </div>
-      <p className="mt-3 text-xs text-ink-500">{t('plan.noDeduction')}</p>
     </Modal>
   )
 }

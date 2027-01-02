@@ -230,6 +230,31 @@ class RecipesViewModel(c: AppContainer) : RemoteVm<RecipesData>(c) {
         showCachedThenRefresh()
     }
 
+    /** Put [r] on the meal plan and, with [shop], its missing ingredients on the shopping list. */
+    fun plan(r: RecipeDto, day: String, slot: String, shop: Boolean) {
+        viewModelScope.launch {
+            val meal = buildJsonObject {
+                put("day", JsonPrimitive(day))
+                put("slot", JsonPrimitive(slot))
+                put("recipe_id", JsonPrimitive(r.id))
+                put("servings", JsonPrimitive(r.servings))
+            }
+            when (val planned = c.api.post("api/meal-plan", meal, MealDto.serializer())) {
+                is ApiResult.Ok -> Unit
+                is ApiResult.NetworkError -> return@launch message(R.string.edit_offline)
+                is ApiResult.HttpError -> return@launch message(R.string.edit_failed, planned.detail ?: "HTTP ${planned.code}")
+            }
+            if (!shop) return@launch message(R.string.planned)
+            val body = buildJsonObject { put("servings", JsonPrimitive(r.servings)) }
+            val shopped = c.api.post("api/recipes/${r.id}/shopping", body, ShoppingFromDto.serializer())
+            when {
+                shopped !is ApiResult.Ok -> message(R.string.planned_not_shopped)
+                shopped.value.added.isEmpty() -> message(R.string.planned_nothing_to_buy)
+                else -> message(R.string.planned_and_shopped, shopped.value.added.size.toString())
+            }
+        }
+    }
+
     /** The screen came (back) into view; the first time, init is already loading. */
     fun onShown() {
         if (shown) refresh() else shown = true
@@ -271,6 +296,17 @@ fun RecipesScreen(
     val updating by vm.updating.collectAsStateWithLifecycle()
     CollectMessages(vm.messages, snackbar)
     LaunchedEffect(Unit) { vm.onShown() }
+    var planning by remember { mutableStateOf<RecipeSummaryDto?>(null) }
+    planning?.let { s ->
+        PlanDialog(
+            onDismiss = { planning = null },
+            onSave = { day, slot, shop ->
+                planning = null
+                vm.plan(s.recipe, day, slot, shop)
+            },
+            askShopping = s,
+        )
+    }
     CollapsingScaffold(
         title = stringResource(R.string.tab_food),
         subtitle = stringResource(R.string.recipes_subtitle),
@@ -390,7 +426,9 @@ fun RecipesScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(RecipeFilter.page(shown, page), key = { it.recipe.id }) { s -> RecipeCard(s, onClick = { onOpen(s.recipe.id) }) }
+                    items(RecipeFilter.page(shown, page), key = { it.recipe.id }) { s ->
+                        RecipeCard(s, onClick = { onOpen(s.recipe.id) }, onPlan = { planning = s })
+                    }
                     if (shown.isNotEmpty()) {
                         item(key = "pager") {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -415,7 +453,9 @@ fun RecipesScreen(
                                 modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                             )
                         }
-                        items(others, key = { "o" + it.recipe.id }) { s -> RecipeCard(s, onClick = { onOpen(s.recipe.id) }) }
+                        items(others, key = { "o" + it.recipe.id }) { s ->
+                            RecipeCard(s, onClick = { onOpen(s.recipe.id) }, onPlan = { planning = s })
+                        }
                     }
                 }
             }
@@ -425,7 +465,7 @@ fun RecipesScreen(
 
 /** LifeHub-style card: photo on top (20 dp corners), title, availability pill, time and servings. */
 @Composable
-private fun RecipeCard(s: RecipeSummaryDto, onClick: () -> Unit) {
+private fun RecipeCard(s: RecipeSummaryDto, onClick: () -> Unit, onPlan: () -> Unit) {
     val a = s.availability
     Surface(
         onClick = onClick,
@@ -458,7 +498,15 @@ private fun RecipeCard(s: RecipeSummaryDto, onClick: () -> Unit) {
                     s.recipe.totalMinutes.takeIf { it > 0 }?.let { "⏱ " + stringResource(R.string.minutes, it.toString()) },
                     "🍽 " + stringResource(R.string.servings, s.recipe.servings.toString()),
                 ) + s.recipe.categories.take(2)
-                Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        meta.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    OutlinedButton(onClick = onPlan) { Text(stringResource(R.string.plan)) }
+                }
                 LinearProgressIndicator(
                     progress = { a.coverage.toFloat() },
                     modifier = Modifier.fillMaxWidth().height(4.dp),
@@ -674,7 +722,7 @@ fun RecipeDetailScreen(
                     })
                 }
                 if (planOpen) {
-                    PlanDialog(onDismiss = { planOpen = false }, onSave = { day, slot ->
+                    PlanDialog(onDismiss = { planOpen = false }, onSave = { day, slot, _ ->
                         planOpen = false
                         vm.plan(day, slot)
                     })
@@ -775,16 +823,25 @@ fun slotLabel(slot: String): String = when (slot) {
     else -> stringResource(R.string.slot_dinner)
 }
 
-/** Day (next 14 days) + meal. */
+/**
+ * Day + meal. With [askShopping] it also asks whether that recipe's missing ingredients go on the
+ * shopping list: Yes and No both save, the answer is the last argument of [onSave].
+ */
 @Composable
-fun PlanDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit, initialDay: LocalDate = LocalDate.now()) {
+fun PlanDialog(
+    onDismiss: () -> Unit,
+    onSave: (day: String, slot: String, shop: Boolean) -> Unit,
+    initialDay: LocalDate = LocalDate.now(),
+    askShopping: RecipeSummaryDto? = null,
+) {
     var day by remember { mutableStateOf(initialDay) }
     var slot by remember { mutableStateOf("dinner") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.plan)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (askShopping != null) Text(askShopping.recipe.title, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { day = day.minusDays(1) }) { Text("‹") }
                     Text(dayLabel(day), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -793,9 +850,24 @@ fun PlanDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit, initialD
                 SLOTS.forEach { s ->
                     FilterChip(selected = slot == s, onClick = { slot = s }, label = { Text(slotLabel(s)) })
                 }
+                if (askShopping != null) {
+                    val missing = askShopping.availability.missing
+                    Text(stringResource(R.string.plan_shop_ask), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (missing > 0) stringResource(R.string.plan_shop_missing, missing.toString()) else stringResource(R.string.plan_shop_none),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(day.toString(), slot) }) { Text(stringResource(R.string.save)) } },
+        confirmButton = {
+            if (askShopping != null) {
+                TextButton(onClick = { onSave(day.toString(), slot, false) }) { Text(stringResource(R.string.no)) }
+                TextButton(onClick = { onSave(day.toString(), slot, true) }) { Text(stringResource(R.string.yes)) }
+            } else {
+                TextButton(onClick = { onSave(day.toString(), slot, false) }) { Text(stringResource(R.string.save)) }
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
