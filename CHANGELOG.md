@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 – a plain meat or fish finds every cut
+
+- `find_recipes` with "chicken" also finds kyllingefilet, kyllingelår and chicken thighs, and the same for beef, pork, lamb, turkey,
+  salmon, cod, tuna and shrimp. Stock and sauce do not count.
+
 ## 2027-01-02 – find recipes by ingredient over MCP
 
 - New MCP tool `find_recipes`: saved recipes by what goes in them, in Danish or English, without named ingredients, food groups or

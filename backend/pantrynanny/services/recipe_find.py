@@ -93,6 +93,20 @@ DIETS = {
     "vegan": MEAT + FISH + SHELLFISH + DAIRY + ["æg", "egg", "eggs", "honning", "honey"],
     "pescatarian": MEAT,
 }
+# Asked for by its plain name, a meat or fish is any cut of it in either language: "chicken" is
+# kyllingefilet and chicken thighs too. Stock, sauce and plant versions are not the food itself.
+CUTS = [
+    re.compile(rf"(?<!\w)(?:{words})(?!\w)")
+    for words in (
+        r"kylling\w*|chicken", r"okse\w*|beef", r"svin|svine\w+|pork", r"lam|lamm\w+|lamb",
+        r"kalkun\w*|turkey", r"laks\w*|salmon", r"torsk\w*|cod", r"tun|tunfisk\w*|tuna",
+        r"reje\w*|shrimps?|prawns?",
+    )
+]
+NOT_A_CUT = re.compile(
+    r"bouillon|stock|broth|fond|sauce|sovs|suppe|krydderi|seasoning|powder|pulver|fedt|(?<!\w)fat(?!\w)"
+    r"|lever|liver|(?<!\w)(?:vegan|vegansk|plant|plante\w*|mock)(?!\w)|-?fri(?!\w)|-style"
+)
 # Plant versions of an animal food: "vegan butter" is not dairy, "coconut milk" is not milk.
 PLANT = ("vegan", "vegansk", "veganske", "plant", "plante", "coconut", "kokos", "almond", "mandel",
          "oat", "havre", "soy", "soja", "peanut", "cashew", "cocoa", "kakao", "tofu", "rice", "ris",
@@ -207,6 +221,19 @@ def _is(line: str, asked: str) -> bool:
     )
 
 
+@lru_cache(maxsize=500)
+def _cut(asked: str) -> re.Pattern[str] | None:
+    """The cuts of a meat or fish asked for by its plain name; None for "chicken breast"."""
+    return next((cut for cut in CUTS if cut.fullmatch(match.norm(asked))), None)
+
+
+@lru_cache(maxsize=100_000)
+def _is_cut(line: str, asked: str) -> bool:
+    cut = _cut(asked)
+    line = re.sub(r"\(.*?\)", " ", match.norm(line))
+    return bool(cut and cut.search(line) and not NOT_A_CUT.search(line))
+
+
 def _has(text: str, word: str) -> bool:
     """A whole word, or the start or end of a Danish compound for words long enough to be safe."""
     if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text):
@@ -262,7 +289,12 @@ class Book:
         self.common = {key for key, count in known.items() if count >= 3}
 
     def using(self, asked: str) -> set[int]:
-        return {i for name, where in self.names.items() if _is(name, asked) for i in where}
+        found = {i for name, where in self.names.items() if _is(name, asked) for i in where}
+        if _cut(asked):  # the lines too: "boneless, skinless chicken thighs" is read as "boneless"
+            found |= {
+                i for i, row in enumerate(self.rows) if any(_is_cut(raw, asked) for raw in row.raws)
+            }
+        return found
 
     def holding(self, barred: str) -> set[int]:
         """Recipes that name a word to leave out, in the title or a line."""
@@ -531,7 +563,9 @@ async def _stock(session: AsyncSession, household_id: uuid.UUID, found: list[Fou
             if product is None and pantry.is_staple(name):
                 continue
             # what they say they have is there, scanned or not
-            if (product and product.total > 0) or any(_is(name, m) for m in f.matched):
+            if (product and product.total > 0) or any(
+                _is(name, m) or _is_cut(name, m) for m in f.matched
+            ):
                 f.in_house += 1
             else:
                 f.missing.append(name)
